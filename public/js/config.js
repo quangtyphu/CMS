@@ -11,6 +11,9 @@ const HINTS = {
     'XOSO66 — file LC79/xoso66_standalone/xoso66_config.json (cùng python main.py). ' +
     'Chỉ các key trong file; hardcode còn lại: xoso66_config_util.py. ' +
     'Sau khi lưu: restart python main.py.',
+  yylive:
+    'YYLIVE — file YYLive/mitm-logs/yylive_config.json (cùng yylive.py). ' +
+    'Hot-reload: đổi file → có tác dụng ngay, không cần restart.',
   'banking-devices': 'Banking — devices.json.',
 };
 
@@ -29,6 +32,7 @@ function getApiPath() {
   const t = targetEl.value;
   if (t === 'banking-devices') return '/api/banking-devices';
   if (t === 'xoso66') return '/api/xoso66-config';
+  if (t === 'yylive') return '/api/yylive-config';
   return '/api/config';
 }
 
@@ -44,6 +48,12 @@ function parseFetchError(raw, status) {
   if (raw && raw.includes('Cannot GET /api/xoso66-config')) {
     return (
       'CMS chưa có API xoso66-config — restart Node trong thư mục CMS: '
+      + 'node server.js (tắt process cũ trước).'
+    );
+  }
+  if (raw && raw.includes('Cannot GET /api/yylive-config')) {
+    return (
+      'CMS chưa có API yylive-config — restart Node trong thư mục CMS: '
       + 'node server.js (tắt process cũ trước).'
     );
   }
@@ -91,6 +101,8 @@ async function saveConfig() {
     setStatus(`Đã lưu${pathNote}`, true);
     if (targetEl.value === 'xoso66') {
       setStatus(`Đã lưu — restart python main.py để áp dụng${pathNote}`, true);
+    } else if (targetEl.value === 'yylive') {
+      setStatus(`Đã lưu — YYLive hot-reload, áp dụng ngay${pathNote}`, true);
     }
   } catch (err) {
     setStatus(err.message, false);

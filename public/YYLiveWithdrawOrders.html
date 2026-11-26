@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>YYLIVE — Quản Lý Lệnh Rút</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { --blue:#c0392b; --green:#2ecc71; --red:#e74c3c; --orange:#f39c12; --gray:#f7f8fa; --teal:#16a085; }
+    body{font-family:Arial, sans-serif; background:var(--gray); margin:0; padding:20px;}
+    h2{margin:0 0 6px;}
+    .hint{font-size:13px;color:#666;margin:0 0 12px;}
+    button{padding:6px 12px; border:none; border-radius:4px; background:#3498db; color:#fff; cursor:pointer; font-size:13px;}
+    button:hover{background:#2980b9;}
+    button:disabled{opacity:.55;cursor:wait;}
+    .btn-create{background:var(--orange);} .btn-create:hover{background:#e67e22;}
+    .btn-delete{background:var(--red);} .btn-delete:hover{background:#c0392b;}
+    table{width:100%; border-collapse:collapse; background:#fff; border-radius:10px; overflow:hidden; margin-top:12px;}
+    th, td{border:1px solid #eee; padding:8px 6px; text-align:center; font-size:13px;}
+    th{background:var(--blue); color:#fff; position:sticky; top:0; z-index:1; white-space:nowrap;}
+    .status-select {
+      display:inline-block; padding:6px 10px; border-radius:20px; font-weight:600; font-size:12px;
+      text-transform:uppercase; letter-spacing:.3px; color:#fff; border:none; cursor:pointer; min-width:120px; text-align:center;
+    }
+    .status-Chờ-Rút { background:linear-gradient(135deg,#ffa726,#fb8c00); }
+    .status-Đang-xử-lý { background:linear-gradient(135deg,#42a5f5,#1e88e5); }
+    .status-Thành-Công { background:linear-gradient(135deg,#66bb6a,#43a047); }
+    .status-Thất-Bại { background:linear-gradient(135deg,#ef5350,#e53935); }
+    .status-Huỷ { background:linear-gradient(135deg,#78909c,#546e7a); }
+    .actions{display:flex; gap:4px; justify-content:center; flex-wrap:wrap;}
+    #pagination { margin-top:10px; text-align:center; }
+    #pagination button { margin:0 4px; }
+    #pagination button.active { background:var(--green); }
+    .filter-bar{display:flex; gap:10px; align-items:center; margin:12px 0; flex-wrap:wrap;}
+    .filter-bar label{font-weight:bold;}
+    .filter-bar select, .filter-bar input{padding:6px; border-radius:4px; border:1px solid #ccc;}
+    .modal{display:none; position:fixed; z-index:999; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); overflow:auto;}
+    .modal.open{display:block;}
+    .modal-content{background:#fff; margin:5% auto; padding:20px; border-radius:8px; width:90%; max-width:480px;}
+    .modal-header{display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;}
+    .modal-header h3{margin:0;}
+    .close-btn{font-size:24px; cursor:pointer; color:var(--red);}
+    .form-group{margin-bottom:12px;}
+    .form-group label{display:block; font-weight:bold; margin-bottom:4px;}
+    .form-group input{width:100%; padding:8px; border-radius:4px; border:1px solid #ccc; box-sizing:border-box;}
+    .mono{font-family:Consolas,monospace; font-size:12px;}
+    .msg{margin-top:8px;font-size:13px;min-height:18px;}
+    .msg.err{color:#e74c3c;}
+    .msg.ok{color:#27ae60;}
+  </style>
+</head>
+<body>
+
+<h2>YYLIVE — Quản Lý Lệnh Rút</h2>
+<p class="hint">DB: <code>YYLive/mitm-logs/yylive_withdraw_orders.db</code> · Poll message/list → tự cập nhật <b>Thành Công</b></p>
+
+<div class="filter-bar">
+  <button class="btn-create" onclick="openCreateModal()">➕ Tạo lệnh rút</button>
+  <label>Trạng Thái:</label>
+  <select id="filterStatus" onchange="onFilterChange()">
+    <option value="">Tất cả</option>
+    <option value="Chờ Rút">Chờ Rút</option>
+    <option value="Đang xử lý">Đang xử lý</option>
+    <option value="Thành Công">Thành Công</option>
+    <option value="Thất Bại">Thất Bại</option>
+    <option value="Huỷ">Huỷ</option>
+  </select>
+  <label>Username:</label>
+  <input id="filterUsername" type="text" placeholder="Nhập username..." oninput="onFilterUsername()" />
+  <button onclick="loadOrders()">🔄 Refresh</button>
+</div>
+<div id="msg" class="msg"></div>
+
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Username</th>
+      <th>Số Tiền</th>
+      <th>Ngân hàng</th>
+      <th>STK</th>
+      <th>Kênh</th>
+      <th>Trạng Thái</th>
+      <th>Lỗi</th>
+      <th>Tạo</th>
+      <th>Cập nhật</th>
+      <th>Thời gian</th>
+      <th>Thao tác</th>
+    </tr>
+  </thead>
+  <tbody id="ordersBody">
+    <tr><td colspan="12" style="color:#999;">Đang tải…</td></tr>
+  </tbody>
+</table>
+<div id="pagination"></div>
+
+<div id="createModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3>Tạo lệnh rút YYLive</h3>
+      <span class="close-btn" onclick="closeCreateModal()">&times;</span>
+    </div>
+    <div class="form-group">
+      <label>Username *</label>
+      <input id="cUsername" type="text" />
+    </div>
+    <div class="form-group">
+      <label>Số tiền (VND) *</label>
+      <input id="cAmount" type="number" min="1000" step="1000" placeholder="VD 500000" />
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button type="button" onclick="closeCreateModal()">Hủy</button>
+      <button type="button" class="btn-create" id="btnCreate" onclick="submitCreate()">Rút tiền</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/yylive-api/api';
+const STATUSES = ['Chờ Rút', 'Đang xử lý', 'Thành Công', 'Thất Bại', 'Huỷ'];
+let currentPage = 1;
+const pageSize = 20;
+let totalItems = 0;
+let totalPages = 0;
+let usernameTimer = null;
+
+function setMsg(text, isErr) {
+  const el = document.getElementById('msg');
+  el.textContent = text || '';
+  el.className = 'msg' + (isErr ? ' err' : text ? ' ok' : '');
+}
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function formatAmount(n) {
+  return (Number(n) || 0).toLocaleString('vi-VN') + ' ₫';
+}
+function formatDateTime(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  if (!Number.isNaN(d.getTime())) return d.toLocaleString('vi-VN');
+  return String(v);
+}
+function formatDuration(created, updated) {
+  if (!created || !updated) return '—';
+  const a = new Date(created);
+  const b = new Date(updated);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return '—';
+  let sec = Math.max(0, Math.floor((b - a) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}p${s}s`;
+}
+function statusClass(st) {
+  return 'status-' + String(st || '').replace(/\s+/g, '-');
+}
+function onFilterChange() { currentPage = 1; loadOrders(); }
+function onFilterUsername() {
+  currentPage = 1;
+  if (usernameTimer) clearTimeout(usernameTimer);
+  usernameTimer = setTimeout(loadOrders, 300);
+}
+
+async function loadOrders() {
+  try {
+    const status = document.getElementById('filterStatus').value;
+    const username = document.getElementById('filterUsername').value.trim();
+    const params = new URLSearchParams({ page: currentPage, limit: pageSize });
+    if (status) params.append('status', status);
+    if (username) params.append('username', username);
+    const res = await fetch(`${API}/withdraw-orders?${params}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'load failed');
+    totalItems = data.totalItems || 0;
+    totalPages = data.totalPages || 1;
+    renderOrders(data.data || []);
+    renderPagination();
+  } catch (e) {
+    document.getElementById('ordersBody').innerHTML =
+      `<tr><td colspan="12" style="color:#e74c3c;">Lỗi: ${escapeHtml(e.message)}</td></tr>`;
+  }
+}
+
+function renderOrders(orders) {
+  const tbody = document.getElementById('ordersBody');
+  if (!orders.length) {
+    tbody.innerHTML = '<tr><td colspan="12" style="color:#999;">Không có lệnh rút</td></tr>';
+    return;
+  }
+  tbody.innerHTML = orders.map((o) => {
+    const sc = statusClass(o.status);
+    const created = o.createdAt || o.created_at;
+    const updated = o.updatedAt || o.updated_at;
+    return `<tr>
+      <td>${o.id}</td>
+      <td><strong>${escapeHtml(o.username)}</strong></td>
+      <td><strong style="color:#e67e22">${formatAmount(o.amount)}</strong></td>
+      <td>${escapeHtml(o.bankName || '—')}</td>
+      <td class="mono">${escapeHtml(o.cardNumber || '—')}</td>
+      <td>${escapeHtml(o.channelName || o.channelId || '—')}</td>
+      <td>
+        <select class="status-select ${sc}" onchange="changeStatus(${o.id}, this.value)">
+          ${STATUSES.map((s) =>
+            `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
+          ).join('')}
+        </select>
+      </td>
+      <td style="max-width:160px;word-break:break-word;font-size:12px;color:#c0392b;">
+        ${escapeHtml(o.error_message || '—')}
+      </td>
+      <td>${escapeHtml(formatDateTime(created))}</td>
+      <td>${escapeHtml(formatDateTime(updated))}</td>
+      <td><strong>${escapeHtml(formatDuration(created, updated))}</strong></td>
+      <td>
+        <div class="actions">
+          <button class="btn-delete" onclick="deleteOrder(${o.id})">Xóa</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderPagination() {
+  const box = document.getElementById('pagination');
+  if (totalPages <= 1) {
+    box.innerHTML = `<span style="color:#999">Tổng ${totalItems} lệnh</span>`;
+    return;
+  }
+  let html = '';
+  for (let i = 1; i <= totalPages; i++) {
+    html += `<button class="${i === currentPage ? 'active' : ''}" onclick="goPage(${i})">${i}</button>`;
+  }
+  html += ` <span style="color:#999">Tổng ${totalItems}</span>`;
+  box.innerHTML = html;
+}
+function goPage(p) { currentPage = p; loadOrders(); }
+
+async function changeStatus(id, status) {
+  try {
+    const res = await fetch(`${API}/withdraw-orders/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'update failed');
+    setMsg(`Đã cập nhật #${id} → ${status}`);
+    loadOrders();
+  } catch (e) {
+    setMsg(e.message, true);
+    loadOrders();
+  }
+}
+
+async function deleteOrder(id) {
+  if (!confirm(`Xóa lệnh rút #${id}?`)) return;
+  try {
+    const res = await fetch(`${API}/withdraw-orders/${id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'delete failed');
+    setMsg(`Đã xóa #${id}`);
+    loadOrders();
+  } catch (e) {
+    setMsg(e.message, true);
+  }
+}
+
+function openCreateModal() { document.getElementById('createModal').classList.add('open'); }
+function closeCreateModal() { document.getElementById('createModal').classList.remove('open'); }
+
+async function submitCreate() {
+  const username = document.getElementById('cUsername').value.trim();
+  const amount = Number(document.getElementById('cAmount').value);
+  if (!username || !amount) {
+    alert('Nhập username và số tiền');
+    return;
+  }
+  const btn = document.getElementById('btnCreate');
+  btn.disabled = true;
+  setMsg(`Đang rút ${username} ${amount.toLocaleString('vi-VN')}…`);
+  try {
+    const res = await fetch(`${API}/withdraw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, amount }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.detail || data.error || data.msg || 'rút thất bại');
+    }
+    closeCreateModal();
+    setMsg(
+      `OK lệnh #${data.local_order_id || data.order_id || '?'} — ${data.status || 'Đang xử lý'}` +
+      (data.watch_started ? ' (đang theo dõi 10s)' : '')
+    );
+    loadOrders();
+  } catch (e) {
+    setMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+loadOrders();
+setInterval(loadOrders, 10000);
+</script>
+</body>
+</html>

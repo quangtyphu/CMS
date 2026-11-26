@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YYLive Lì Xì</title>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <style>
+    :root { --blue:#3498db; --gray:#f7f8fa; --text:#2c3e50; --green:#27ae60; --red:#c0392b; }
+    body { font-family: Arial, sans-serif; background: var(--gray); margin: 0; padding: 20px; color: var(--text); }
+    h1 { margin: 0 0 14px; font-size: 1.35rem; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      margin-bottom: 14px; padding: 12px 14px; background: #fff; border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    .toggle-wrap { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .toggle-btn {
+      padding: 8px 16px; border: none; border-radius: 4px; color: #fff;
+      cursor: pointer; font-size: 14px; font-weight: 600;
+    }
+    .toggle-btn.on { background: var(--green); }
+    .toggle-btn.off { background: var(--red); }
+    .toggle-btn:disabled { opacity: 0.5; cursor: wait; }
+    .hint { font-size: 13px; color: #666; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+    .filter-bar label { font-weight: 600; }
+    .filter-bar input, .filter-bar select { padding: 7px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+    .filter-bar button {
+      padding: 7px 14px; border: none; border-radius: 4px; background: var(--blue); color: #fff;
+      cursor: pointer; font-size: 14px;
+    }
+    .filter-bar button:hover { background: #2980b9; }
+    .meta { font-size: 13px; color: #555; margin-bottom: 8px; }
+    .today-box {
+      display: inline-block; padding: 6px 12px; background: #e8f6ef; border-radius: 6px;
+      font-weight: 700; color: #1e8449; margin-right: 10px;
+    }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    th, td { border: 1px solid #e8e8e8; padding: 10px 8px; font-size: 13px; text-align: left; vertical-align: top; }
+    th { background: var(--blue); color: #fff; text-align: center; white-space: nowrap; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.center { text-align: center; }
+    .st-WIN { color: var(--green); font-weight: 700; }
+    .st-MISS, .st-error, .st-FAIL { color: var(--red); font-weight: 600; }
+    .st-already { color: #888; }
+    #pagination { margin-top: 14px; text-align: center; }
+    #pagination button {
+      margin: 0 4px; padding: 6px 11px; border: 1px solid #ccc; background: #fff; cursor: pointer; border-radius: 4px;
+    }
+    #pagination button.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    #pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <h1>YYLive Lì Xì</h1>
+  <p class="hint">Auto nhận red-packets lúc 18:05 / 20:05 / 22:05 (VN) — nick Đủ ngày, Đang Chơi, Hết Tiền. Bot <code>yylive.py</code> phải chạy.</p>
+
+  <div class="toolbar">
+    <div class="toggle-wrap">
+      <span>Auto nhận:</span>
+      <button type="button" id="toggleBtn" class="toggle-btn off" onclick="toggleEnabled()">…</button>
+      <span id="toggleMeta" class="hint"></span>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <label for="filterDate">Ngày</label>
+    <input id="filterDate" type="date" onchange="loadPage(1)" />
+    <label for="filterStatus">Kết quả</label>
+    <select id="filterStatus" onchange="loadPage(1)">
+      <option value="">Tất cả</option>
+      <option value="WIN">WIN</option>
+      <option value="MISS">MISS</option>
+      <option value="already">already (type=8)</option>
+      <option value="error">error</option>
+    </select>
+    <label for="searchUsername">Username</label>
+    <input id="searchUsername" type="text" placeholder="Lọc username" style="min-width:180px;" />
+    <button type="button" onclick="loadPage(1)">Áp dụng</button>
+  </div>
+  <div class="meta" id="summary"></div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Thời gian</th>
+        <th>Username</th>
+        <th>Slot</th>
+        <th>Phòng</th>
+        <th>Số tiền (VND)</th>
+        <th>Kết quả</th>
+        <th>type</th>
+        <th>recordId</th>
+        <th>Số dư sau</th>
+      </tr>
+    </thead>
+    <tbody id="dataBody"></tbody>
+  </table>
+
+  <div id="pagination"></div>
+
+  <script>
+    const API = '/yylive-api';
+    const limit = 50;
+    let totalPages = 1;
+    let enabledState = false;
+
+    function todayLocalYmd() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function resultClass(r) {
+      if (Number(r.won) === 1) return 'WIN';
+      const msg = String(r.result_msg || '');
+      if (msg.includes('type=8') || msg.includes('already')) return 'already';
+      if (msg.startsWith('error:')) return 'error';
+      return 'MISS';
+    }
+
+    /** created_at lưu UTC (…Z); hiện giờ VN (UTC+7). */
+    function formatCreatedAtVn(v) {
+      if (!v) return '';
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) {
+        return String(v).replace('T', ' ').replace(/\.\d+Z$/, '');
+      }
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const get = (t) => parts.find((p) => p.type === t)?.value || '';
+      return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
+    }
+
+    function applyToggleUi(info) {
+      enabledState = Boolean(info.enabled);
+      const btn = document.getElementById('toggleBtn');
+      btn.disabled = false;
+      btn.className = 'toggle-btn ' + (enabledState ? 'on' : 'off');
+      btn.textContent = enabledState ? 'ĐANG BẬT' : 'ĐANG TẮT';
+      const slots = Array.isArray(info.slots) ? info.slots.join(' · ') : '18:05 · 20:05 · 22:05';
+      const statuses = Array.isArray(info.statuses) ? info.statuses.join(', ') : '';
+      document.getElementById('toggleMeta').textContent =
+        `${slots} · status: ${statuses || '—'} · gap ${info.gap_sec ?? 2}s`;
+    }
+
+    function loadEnabled() {
+      return axios.get(`${API}/api/lixi/enabled`)
+        .then(res => applyToggleUi(res.data || {}))
+        .catch(err => {
+          console.error(err);
+          document.getElementById('toggleBtn').textContent = 'Lỗi tải';
+        });
+    }
+
+    function toggleEnabled() {
+      const btn = document.getElementById('toggleBtn');
+      btn.disabled = true;
+      axios.put(`${API}/api/lixi/enabled`, { enabled: !enabledState })
+        .then(res => {
+          applyToggleUi(res.data || {});
+          return loadStats();
+        })
+        .catch(err => {
+          console.error(err);
+          alert('Không đổi được trạng thái: ' + (err.response?.data?.detail || err.message));
+          btn.disabled = false;
+        });
+    }
+
+    function loadStats() {
+      return axios.get(`${API}/api/lixi/stats`)
+        .then(res => {
+          const d = res.data || {};
+          applyToggleUi(d);
+          return d;
+        })
+        .catch(() => ({}));
+    }
+
+    function loadPage(page) {
+      const date = document.getElementById('filterDate').value.trim();
+      const username = document.getElementById('searchUsername').value.trim();
+      const status = document.getElementById('filterStatus').value.trim();
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (date) params.set('date', date);
+      if (username) params.set('username', username);
+      if (status) params.set('status', status);
+
+      Promise.all([
+        axios.get(`${API}/api/lixi/claims?${params}`),
+        axios.get(`${API}/api/lixi/stats`),
+      ]).then(([claimsRes, statsRes]) => {
+        const data = claimsRes.data || {};
+        const stats = statsRes.data || {};
+        applyToggleUi(stats);
+        const { total, page: p, rows, total_amount_filtered, total_amount_all } = data;
+        totalPages = Math.max(1, Math.ceil((total || 0) / limit));
+        const todayAmt = Number(stats.today_amount) || 0;
+        const todayN = Number(stats.today_success_count) || 0;
+        document.getElementById('summary').innerHTML =
+          `<span class="today-box">Hôm nay: +${todayAmt.toLocaleString()}đ (${todayN} lần WIN)</span>` +
+          `Tổng ${Number(total || 0).toLocaleString()} bản ghi — trang ${p}/${totalPages} — ` +
+          `Filter: ${(Number(total_amount_filtered) || 0).toLocaleString()}đ — ` +
+          `All WIN: ${(Number(total_amount_all) || 0).toLocaleString()}đ`;
+
+        const tbody = document.getElementById('dataBody');
+        tbody.innerHTML = '';
+        (rows || []).forEach(r => {
+          const tr = document.createElement('tr');
+          const st = resultClass(r);
+          const created = formatCreatedAtVn(r.created_at);
+          tr.innerHTML = `
+            <td class="center">${r.id}</td>
+            <td class="center">${escapeHtml(created)}</td>
+            <td>${escapeHtml(r.username)}</td>
+            <td class="center">${escapeHtml(r.slot)}</td>
+            <td>${escapeHtml(r.live_name || r.anchor_id || '')}</td>
+            <td class="num">${Number(r.amount_vnd || 0).toLocaleString()}</td>
+            <td class="center st-${escapeHtml(st)}">${escapeHtml(r.result_msg || st)}</td>
+            <td class="center">${escapeHtml(r.status_type)}</td>
+            <td class="center">${escapeHtml(r.record_id)}</td>
+            <td class="num">${r.balance_vnd != null ? Number(r.balance_vnd).toLocaleString() : ''}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+        const pag = document.getElementById('pagination');
+        pag.innerHTML = '';
+        const addBtn = (label, targetPage, opts = {}) => {
+          const btn = document.createElement('button');
+          btn.textContent = label;
+          if (opts.active) btn.classList.add('active');
+          if (opts.disabled) btn.disabled = true;
+          else btn.onclick = () => loadPage(targetPage);
+          pag.appendChild(btn);
+        };
+        addBtn('« Trước', p - 1, { disabled: p <= 1 });
+        const windowSize = 7;
+        let start = Math.max(1, p - Math.floor(windowSize / 2));
+        let end = Math.min(totalPages, start + windowSize - 1);
+        if (end - start + 1 < windowSize) start = Math.max(1, end - windowSize + 1);
+        for (let i = start; i <= end; i++) addBtn(String(i), i, { active: i === p });
+        addBtn('Sau »', p + 1, { disabled: p >= totalPages });
+      }).catch(err => console.error(err));
+    }
+
+    document.getElementById('filterDate').value = todayLocalYmd();
+    loadEnabled().then(() => loadPage(1));
+  </script>
+</body>
+</html>

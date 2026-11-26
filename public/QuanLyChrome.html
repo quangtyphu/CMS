@@ -28,6 +28,10 @@
     }
     .btn-primary { background: var(--blue); color: #fff; }
     .btn-primary:hover { background: #2980b9; }
+    .btn-primary:disabled { opacity: 0.55; cursor: wait; }
+    .btn-otp-resend { background: #e67e22; color: #fff; white-space: nowrap; }
+    .btn-otp-resend:hover { background: #d35400; }
+    .btn-otp-resend:disabled { opacity: 0.55; cursor: wait; }
     .btn-open { background: var(--green); color: #fff; }
     .btn-open:hover { background: #1e8449; }
     .btn-open:disabled { opacity: 0.5; cursor: wait; }
@@ -36,6 +40,9 @@
     .btn-xoso66 { background: #8e44ad; color: #fff; font-size: 12px; padding: 6px 10px; }
     .btn-xoso66:hover { background: #732d91; }
     .btn-xoso66:disabled { opacity: 0.55; cursor: wait; }
+    .btn-yylive { background: #c0392b; color: #fff; font-size: 12px; padding: 6px 10px; }
+    .btn-yylive:hover { background: #a93226; }
+    .btn-yylive:disabled { opacity: 0.55; cursor: wait; }
     .btn-allgame { background: #2980b9; color: #fff; font-size: 12px; padding: 6px 10px; margin-left: 4px; }
     .btn-allgame:hover { background: #1f6fa3; }
     .btn-allgame:disabled { opacity: 0.55; cursor: wait; }
@@ -91,6 +98,7 @@
     <strong>Username</strong> game có thể để trống lúc tạo và cập nhật sau trên bảng.
     Cột <strong>LC79</strong>: lưu acc vào <code>game_data.db</code> (accounts + user_profiles, có <strong>NickName</strong>).
     Cột <strong>Xoso66</strong>: đăng ký acc (CMS chỉ bật <code>xoso66_api.py</code>, không chạy main.py).
+    Cột <strong>YYLIVE</strong>: đăng ký 5 bước (register → PIN 4 số → tên → SĐT/OTP → bank) qua <code>/yylive-api</code>.
     <strong>AllGame</strong>: lưu acc vào <code>allgame.db</code> — khóa <code>game + username</code> (username có thể trùng giữa các game).
   </p>
 
@@ -356,26 +364,129 @@
     </div>
   </div>
 
+  <div id="yyliveModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>Đăng ký YYLIVE</h3>
+      <p class="modal-sub" id="yyliveModalProfile">Profile: —</p>
+      <div class="modal-grid">
+        <div class="field">
+          <label for="yyUsername">Username *</label>
+          <input id="yyUsername" type="text" placeholder="Tài khoản YYLIVE" />
+        </div>
+        <div class="field">
+          <label for="yyPassword">Mật khẩu đăng nhập *</label>
+          <input id="yyPassword" type="text" value="Valentine1" />
+        </div>
+        <div class="field">
+          <label>Liên kết *</label>
+          <select id="yyBindContact">
+            <option value="phone">SĐT</option>
+            <option value="email">Gmail</option>
+          </select>
+        </div>
+        <div class="field" id="yyPhoneField">
+          <label for="yyPhone">SĐT (10 số)</label>
+          <input id="yyPhone" type="text" maxlength="10" />
+        </div>
+        <div class="field" id="yyEmailField" style="display:none">
+          <label for="yyEmail">Gmail</label>
+          <input id="yyEmail" type="text" placeholder="user@gmail.com" />
+        </div>
+        <div class="field">
+          <label for="yyHolder">Tên đăng ký *</label>
+          <input id="yyHolder" type="text" />
+        </div>
+        <div class="field field-full">
+          <label for="yyProxy">Proxy *</label>
+          <input id="yyProxy" type="text" placeholder="host:port:user:pass" />
+        </div>
+        <div class="field">
+          <label for="yyPin">Mã PIN (4 số)</label>
+          <input id="yyPin" type="text" value="2702" maxlength="4" />
+        </div>
+        <div class="field">
+          <label for="yyBank">Ngân hàng</label>
+          <select id="yyBank">
+            <option value="">-- Chọn --</option>
+            <option value="MSB">MSB</option>
+            <option value="VPB">VPBank</option>
+            <option value="PGB">PGbank</option>
+            <option value="VCB">Vietcombank</option>
+            <option value="VIB">VIB</option>
+            <option value="TCB">Techcombank</option>
+            <option value="ACB">ACB</option>
+            <option value="SAB">SEABANK</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="yyStk">STK</label>
+          <input id="yyStk" type="text" />
+        </div>
+        <div class="field">
+          <label for="yyDevice">Thiết bị</label>
+          <input id="yyDevice" type="text" />
+        </div>
+        <div class="field field-full" id="yyOtpRow" style="display:none">
+          <label for="yyOtp" id="yyOtpLabel">OTP *</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="yyOtp" type="text" maxlength="8" placeholder="Nhập OTP vừa nhận" style="flex:1" />
+            <button type="button" class="btn-otp-resend" id="btnYyOtpResend" onclick="resendYyliveOtp()">Lấy lại OTP</button>
+            <button type="button" class="btn-primary" id="btnYyOtpContinue" style="white-space:nowrap" onclick="submitYyliveOtp()">Tiếp tục</button>
+          </div>
+        </div>
+      </div>
+      <div id="yyliveLog" class="modal-log">Nhập username → Lưu vào yylive.db hoặc Đăng ký trên YYLIVE.</div>
+      <div class="modal-actions">
+        <button type="button" class="btn-gray" onclick="closeYyliveModal()">Đóng</button>
+        <button type="button" class="btn-primary" id="btnYyliveSave" onclick="saveYyliveAccount()">Lưu vào YYLIVE DB</button>
+        <button type="button" class="btn-primary" id="btnYyliveContinue" onclick="runYyliveContinue()">Làm tiếp</button>
+        <button type="button" class="btn-yylive" id="btnYyliveRun" onclick="runYyliveProvision()">Đăng ký trên YYLIVE</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const XOSO66_API = '/xoso66-api';
+    const YYLIVE_API = '/yylive-api';
     const LC79_ACCOUNTS_API = '/api/accounts';
     const LC79_DEFAULT_PASSWORD = '123123';
     const ALLGAME_API = '/api/allgame/accounts';
     const ALLGAME_PORTALS_API = '/api/allgame/portals';
     let rows = [];
     let xoso66Api = { api_reachable: false, api_key: '' };
+    let yyliveApi = { api_reachable: false, api_key: '' };
     let xoso66ProfileId = null;
+    let yyliveProfileId = null;
     let lc79ProfileId = null;
     let allgameProfileId = null;
     let allgamePortals = [];
+    let yyOtpResolver = null;
+    let yyBindPhoneResult = null;
+    let yyOtpResending = false;
     const XOSO66_STEPS = [
       { step: 'register', pending: 'Đang đăng ký tài khoản…', ok: 'Đăng ký thành công', fail: 'Đăng ký thất bại' },
       { step: 'fund_password', pending: 'Đang đặt MK rút…', ok: 'MK rút OK', fail: 'MK rút thất bại' },
       { step: 'bank_bind', pending: 'Đang liên kết ngân hàng…', ok: 'Liên kết bank OK', fail: 'Liên kết bank thất bại' },
     ];
+    const YYLIVE_STEPS = [
+      { step: 'register', pending: 'Bước 1/5: Đang đăng ký…', ok: 'Bước 1 OK — Đăng ký', fail: 'Bước 1 thất bại — Đăng ký' },
+      { step: 'set_pin', pending: 'Bước 2/5: Đang đặt PIN…', ok: 'Bước 2 OK — PIN', fail: 'Bước 2 thất bại — PIN' },
+      { step: 'set_name', pending: 'Bước 3/5: Đang đặt tên…', ok: 'Bước 3 OK — Tên', fail: 'Bước 3 thất bại — Tên' },
+      { step: 'bind_contact', pending: 'Bước 4/5: Đang liên kết SĐT/Gmail (OTP)…', ok: 'Bước 4 OK — Liên kết', fail: 'Bước 4 thất bại — Liên kết' },
+      { step: 'bind_bank', pending: 'Bước 5/5: Đang liên kết ngân hàng…', ok: 'Bước 5 OK — Liên kết bank', fail: 'Bước 5 thất bại — Bank' },
+    ];
+    const YYLIVE_STEP_INDEX = {
+      register: 1,
+      set_pin: 2,
+      set_name: 3,
+      bind_contact: 4,
+      bind_phone: 4,
+      bind_email: 4,
+      bind_bank: 5,
+    };
 
     function chromeProfileRow(profileId) {
-      const id = profileId != null ? profileId : (lc79ProfileId ?? xoso66ProfileId);
+      const id = profileId != null ? profileId : (lc79ProfileId ?? xoso66ProfileId ?? yyliveProfileId);
       if (!id) return null;
       return rows.find((x) => x.id === id) || null;
     }
@@ -478,6 +589,7 @@
             <div class="game-btns">
               <button type="button" class="btn-lc79" onclick="openLc79Modal(${r.id})">LC79</button>
               <button type="button" class="btn-xoso66" onclick="openXoso66Modal(${r.id})">xoso66</button>
+              <button type="button" class="btn-yylive" onclick="openYyliveModal(${r.id})">yylive</button>
               <button type="button" class="btn-allgame" onclick="openAllgameModal(${r.id})">AllGame</button>
             </div>
           </td>
@@ -1174,6 +1286,509 @@
       }
     }
 
+    function yyliveLogLine(msg) {
+      const box = document.getElementById('yyliveLog');
+      const t = new Date().toLocaleTimeString();
+      box.textContent = t + ' — ' + msg + '\n' + box.textContent;
+    }
+
+    function resetYyOtpButtons() {
+      const resend = document.getElementById('btnYyOtpResend');
+      const cont = document.getElementById('btnYyOtpContinue');
+      if (resend) {
+        resend.disabled = false;
+        resend.textContent = 'Lấy lại OTP';
+      }
+      if (cont) cont.disabled = false;
+    }
+
+    function hideYyliveOtpRow() {
+      const row = document.getElementById('yyOtpRow');
+      if (row) row.style.display = 'none';
+      const otp = document.getElementById('yyOtp');
+      if (otp) otp.value = '';
+      yyOtpResolver = null;
+      yyBindPhoneResult = null;
+      yyOtpResending = false;
+      resetYyOtpButtons();
+    }
+
+    function waitForYyliveOtp() {
+      const row = document.getElementById('yyOtpRow');
+      if (row) row.style.display = '';
+      const otp = document.getElementById('yyOtp');
+      if (otp) {
+        otp.value = '';
+        otp.focus();
+      }
+      return new Promise((resolve) => {
+        yyOtpResolver = resolve;
+      });
+    }
+
+    function submitYyliveOtp() {
+      if (yyOtpResending) return;
+      const otp = document.getElementById('yyOtp').value.trim();
+      if (!otp) {
+        alert(yyliveBindChannel() === 'email' ? 'Nhập OTP email' : 'Nhập OTP SMS');
+        return;
+      }
+      if (typeof yyOtpResolver === 'function') {
+        const resolve = yyOtpResolver;
+        yyOtpResolver = null;
+        resolve(otp);
+      }
+    }
+
+    function yyliveStepMsg(data) {
+      const steps = (data && data.steps) || [];
+      const st =
+        steps.find((s) => s.step === 'bind_phone' || s.step === 'bind_email' || s.step === 'bind_contact') ||
+        steps[0];
+      return (st && st.msg) || (data && (data.msg || data.detail || data.error)) || '';
+    }
+
+    function yyliveBindChannel() {
+      const el = document.getElementById('yyBindContact');
+      return el ? el.value : 'phone';
+    }
+
+    function yyliveBindStepName() {
+      return yyliveBindChannel() === 'email' ? 'bind_email' : 'bind_phone';
+    }
+
+    function onYyBindContactChange() {
+      const ch = yyliveBindChannel();
+      const phoneF = document.getElementById('yyPhoneField');
+      const emailF = document.getElementById('yyEmailField');
+      if (phoneF) phoneF.style.display = ch === 'phone' ? '' : 'none';
+      if (emailF) emailF.style.display = ch === 'email' ? '' : 'none';
+      const lab = document.getElementById('yyOtpLabel');
+      if (lab) lab.textContent = ch === 'email' ? 'OTP Email *' : 'OTP SMS *';
+    }
+
+    async function resendYyliveOtp() {
+      if (yyOtpResending) return;
+      if (typeof yyOtpResolver !== 'function') {
+        yyliveLogLine('Chưa ở bước chờ OTP');
+        return;
+      }
+      const chromeProxy = applyChromeProfileProxy(yyliveProfileId, 'yyProxy');
+      const body = yylivePayloadFromModal();
+      if (chromeProxy) body.proxy = chromeProxy;
+      const step = yyliveBindStepName();
+      if (step === 'bind_phone' && (!body.phone || body.phone.length !== 10)) {
+        alert('SĐT phải 10 chữ số');
+        return;
+      }
+      if (step === 'bind_email' && (!body.email || !body.email.includes('@'))) {
+        alert('Nhập Gmail hợp lệ');
+        return;
+      }
+      if (!body.proxy) {
+        alert('Proxy bắt buộc — nhập proxy ở cột Proxy của profile Chrome');
+        return;
+      }
+      const btn = document.getElementById('btnYyOtpResend');
+      const cont = document.getElementById('btnYyOtpContinue');
+      yyOtpResending = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Đang gửi…';
+      }
+      if (cont) cont.disabled = true;
+      try {
+        yyliveLogLine('Đang lấy lại OTP (' + body.bind_contact + ')…');
+        const { data } = await axios.post(
+          YYLIVE_API + '/api/accounts/provision',
+          { ...body, step },
+          { timeout: 600000 }
+        );
+        if (typeof yyOtpResolver !== 'function') {
+          yyliveLogLine('Đã đóng form trong lúc gửi lại OTP');
+          return;
+        }
+        if (data.need_otp) {
+          yyliveLogLine('✓ Đã gửi lại OTP — nhập mã rồi bấm Tiếp tục');
+          const otp = document.getElementById('yyOtp');
+          if (otp) {
+            otp.value = '';
+            otp.focus();
+          }
+          return;
+        }
+        if (data.ok) {
+          yyliveLogLine(yyliveStepMsg(data) || 'Đã liên kết — bỏ qua OTP');
+          yyBindPhoneResult = data;
+          const resolve = yyOtpResolver;
+          yyOtpResolver = null;
+          resolve('');
+          return;
+        }
+        yyliveLogLine('✗ Lấy lại OTP thất bại: ' + (yyliveStepMsg(data) || 'không rõ'));
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.error || d.detail)) || e.message;
+        yyliveLogLine('✗ Lấy lại OTP lỗi: ' + err);
+      } finally {
+        yyOtpResending = false;
+        if (typeof yyOtpResolver === 'function') resetYyOtpButtons();
+      }
+    }
+
+    function yylivePayloadFromModal() {
+      const bank = document.getElementById('yyBank').value.trim();
+      const bind_contact = yyliveBindChannel();
+      return {
+        username: document.getElementById('yyUsername').value.trim(),
+        password: document.getElementById('yyPassword').value.trim(),
+        phone: document.getElementById('yyPhone').value.trim(),
+        email: (document.getElementById('yyEmail') && document.getElementById('yyEmail').value.trim()) || '',
+        bind_contact,
+        account_holder: document.getElementById('yyHolder').value.trim(),
+        proxy: document.getElementById('yyProxy').value.trim(),
+        fund_password: document.getElementById('yyPin').value.trim() || '2702',
+        pin: document.getElementById('yyPin').value.trim() || '2702',
+        bank,
+        bank_code: bank,
+        bank_name: bank,
+        account_number: document.getElementById('yyStk').value.trim(),
+        device: document.getElementById('yyDevice').value.trim(),
+        branch: 'HN',
+        status: 'new',
+      };
+    }
+
+    function openYyliveModal(profileId) {
+      const row = rows.find((x) => x.id === profileId);
+      if (!row) return;
+      yyliveProfileId = profileId;
+      document.getElementById('yyliveModalProfile').textContent =
+        'Profile Chrome: ' + (row.device || row.name || profileId);
+      document.getElementById('yyUsername').value = String(row.name || '').trim();
+      document.getElementById('yyPassword').value =
+        yyliveApi.default_login_password || 'Valentine1';
+      document.getElementById('yyPhone').value = row.phone || '';
+      const yyEmail = document.getElementById('yyEmail');
+      if (yyEmail) yyEmail.value = '';
+      document.getElementById('yyBindContact').value = 'phone';
+      onYyBindContactChange();
+      document.getElementById('yyHolder').value = row.account_holder || '';
+      document.getElementById('yyProxy').value = row.proxy || '';
+      document.getElementById('yyPin').value =
+        yyliveApi.default_pin || yyliveApi.default_fund_password || '2702';
+      document.getElementById('yyStk').value = row.account_number || '';
+      document.getElementById('yyDevice').value = row.device || '';
+      matchBankOption(row.bank, 'yyBank');
+      hideYyliveOtpRow();
+      document.getElementById('yyliveLog').textContent = yyliveApi.api_reachable
+        ? 'Sẵn sàng — Lưu DB / Làm tiếp / Đăng ký qua ' + YYLIVE_API
+        : '⚠ Đang khởi động YYLIVE API…';
+      document.getElementById('yyliveModal').classList.add('open');
+      const uname = document.getElementById('yyUsername').value.trim();
+      if (uname) loadExistingYyliveIntoForm(uname);
+      const bindSel = document.getElementById('yyBindContact');
+      if (bindSel && !bindSel._yyBound) {
+        bindSel.addEventListener('change', onYyBindContactChange);
+        bindSel._yyBound = true;
+      }
+    }
+
+    function closeYyliveModal() {
+      hideYyliveOtpRow();
+      document.getElementById('yyliveModal').classList.remove('open');
+      yyliveProfileId = null;
+    }
+
+    async function findYyliveAccount(username) {
+      const u = String(username || '').trim().toLowerCase();
+      if (!u) return null;
+      const { data } = await axios.get(YYLIVE_API + '/api/accounts?secrets=true', {
+        timeout: 15000,
+      });
+      const list = Array.isArray(data) ? data : [];
+      return list.find((a) => String(a.username || '').trim().toLowerCase() === u) || null;
+    }
+
+    async function loadExistingYyliveIntoForm(username) {
+      try {
+        const acc = await findYyliveAccount(username);
+        if (!acc) return;
+        yyliveLogLine('Đã có trong DB — nạp lại form (' + (acc.username || username) + ')');
+        if (acc.password && acc.password !== '******' && acc.password !== '••••') {
+          document.getElementById('yyPassword').value = acc.password;
+        }
+        document.getElementById('yyPhone').value = acc.phone || '';
+        const yyEmail = document.getElementById('yyEmail');
+        if (yyEmail) yyEmail.value = acc.email || '';
+        const ch = String(acc.bind_contact || '').toLowerCase() === 'email' || (!acc.phone && acc.email)
+          ? 'email'
+          : 'phone';
+        document.getElementById('yyBindContact').value = ch;
+        onYyBindContactChange();
+        document.getElementById('yyHolder').value = acc.account_holder || '';
+        if (!applyChromeProfileProxy(yyliveProfileId, 'yyProxy')) {
+          document.getElementById('yyProxy').value = acc.proxy || '';
+        }
+        if (acc.fund_password && acc.fund_password !== '******' && acc.fund_password !== '••••') {
+          document.getElementById('yyPin').value = acc.fund_password;
+        }
+        document.getElementById('yyStk').value = acc.account_number || '';
+        document.getElementById('yyDevice').value = acc.device || '';
+        applySavedOrProfileBank(
+          acc.bank_code || acc.bank_name || acc.bank,
+          yyliveProfileId,
+          'yyBank'
+        );
+        const st = Number(acc.provision_step) || 0;
+        yyliveLogLine(
+          'STT hiện tại: ' + st + '/5' +
+          (acc.provision_step_label ? ' — ' + acc.provision_step_label : '')
+        );
+      } catch (e) {
+        yyliveLogLine('Không đọc được bản ghi cũ: ' + e.message);
+      }
+    }
+
+    async function saveYyliveAccount() {
+      const body = yylivePayloadFromModal();
+      if (!body.username) {
+        alert('Nhập username YYLIVE');
+        return;
+      }
+      if (!yyliveApi.api_reachable) {
+        alert('YYLIVE API chưa sẵn sàng. Đợi vài giây rồi thử lại.');
+        return;
+      }
+      const btn = document.getElementById('btnYyliveSave');
+      btn.disabled = true;
+      try {
+        yyliveLogLine('Đang lưu ' + body.username + ' vào yylive.db…');
+        const existing = await findYyliveAccount(body.username);
+        if (existing) {
+          const { data } = await axios.put(
+            YYLIVE_API + '/api/accounts/' + encodeURIComponent(body.username) + '?secrets=1',
+            body,
+            { timeout: 30000 }
+          );
+          yyliveLogLine('OK cập nhật: ' + (data.username || body.username));
+        } else {
+          const { data } = await axios.post(YYLIVE_API + '/api/accounts', body, {
+            timeout: 30000,
+          });
+          yyliveLogLine('OK thêm mới: ' + (data.username || body.username));
+        }
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.error || d.detail)) || e.message;
+        yyliveLogLine('Lỗi: ' + err);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function yyliveValidateBody(body, { requireContact }) {
+      if (!body.username) { alert('Nhập username YYLIVE'); return false; }
+      if (!body.password) { alert('Nhập mật khẩu'); return false; }
+      if (!body.account_holder) { alert('Nhập tên đăng ký (Chủ TK)'); return false; }
+      if (!body.fund_password || body.fund_password.length !== 4) {
+        alert('Mã PIN phải 4 chữ số');
+        return false;
+      }
+      if (!body.proxy) {
+        alert('Proxy bắt buộc — nhập proxy ở cột Proxy của profile Chrome (host:port:user:pass)');
+        return false;
+      }
+      if (requireContact) {
+        if (body.bind_contact === 'email') {
+          if (!body.email || !body.email.includes('@')) {
+            alert('Nhập Gmail hợp lệ');
+            return false;
+          }
+        } else if (!body.phone || body.phone.length !== 10) {
+          alert('SĐT phải 10 chữ số');
+          return false;
+        }
+      }
+      if (!yyliveApi.api_reachable) {
+        alert('YYLIVE API chưa sẵn sàng. Đợi vài giây rồi thử lại.');
+        return false;
+      }
+      return true;
+    }
+
+    async function runYyliveStepsFrom(startStepName) {
+      const chromeProxy = applyChromeProfileProxy(yyliveProfileId, 'yyProxy');
+      const body = yylivePayloadFromModal();
+      if (chromeProxy) body.proxy = chromeProxy;
+      const startIdx = YYLIVE_STEPS.findIndex((s) => s.step === startStepName);
+      const steps = startIdx >= 0 ? YYLIVE_STEPS.slice(startIdx) : YYLIVE_STEPS;
+      const needContact = steps.some((s) => s.step === 'bind_contact');
+      if (!yyliveValidateBody(body, { requireContact: needContact || startStepName === 'register' })) {
+        return;
+      }
+
+      for (const ui of steps) {
+        if (ui.step === 'bind_bank' && !body.account_number) {
+          yyliveLogLine('⊘ Bỏ qua bước 5 — chưa có STK');
+          continue;
+        }
+        yyliveLogLine(ui.pending);
+        let stepName = ui.step;
+        if (stepName === 'bind_contact') stepName = yyliveBindStepName();
+        const payload = { ...body, step: stepName };
+
+        let { data } = await axios.post(YYLIVE_API + '/api/accounts/provision', payload, {
+          timeout: 600000,
+        });
+
+        if ((stepName === 'bind_phone' || stepName === 'bind_email') && data.need_otp) {
+          yyliveLogLine(
+            '⏳ Chờ OTP (' + body.bind_contact + ') — nhập mã rồi bấm Tiếp tục. Chưa nhận được thì bấm Lấy lại OTP'
+          );
+          const otp = await waitForYyliveOtp();
+          if (yyBindPhoneResult) {
+            data = yyBindPhoneResult;
+            hideYyliveOtpRow();
+          } else {
+            yyliveLogLine('Bước 4/5: Đang xác nhận OTP…');
+            hideYyliveOtpRow();
+            const verifyPayload = { ...payload, otp };
+            const verified = await axios.post(
+              YYLIVE_API + '/api/accounts/provision',
+              verifyPayload,
+              { timeout: 600000 }
+            );
+            data = verified.data;
+          }
+        }
+
+        const st =
+          (data.steps || []).find((s) => s.step === stepName || s.step === ui.step) ||
+          data.steps?.[0];
+        const sub = (data.detail && data.detail.substeps) || [];
+        for (const s of sub) {
+          yyliveLogLine(
+            (s.ok ? '  ✓ ' : '  ✗ ') +
+              (s.step || '') +
+              (s.skipped ? ' (skip)' : '') +
+              (s.msg ? ': ' + s.msg : '')
+          );
+        }
+        const stt = data.provision_step != null ? data.provision_step : YYLIVE_STEP_INDEX[stepName];
+        if (data.ok && st && (st.ok || st.skipped)) {
+          yyliveLogLine(
+            (st.skipped ? ('⊘ ' + (st.msg || ui.ok)) : (st.msg ? ui.ok + ' — ' + st.msg : ui.ok)) +
+            (stt != null ? ' · STT ' + stt + '/5' : '')
+          );
+        } else {
+          yyliveLogLine(ui.fail + (st?.msg ? ': ' + st.msg : (data.detail || data.error || '')));
+          return false;
+        }
+      }
+      return true;
+    }
+
+    async function runYyliveProvision() {
+      const btn = document.getElementById('btnYyliveRun');
+      const btnC = document.getElementById('btnYyliveContinue');
+      btn.disabled = true;
+      if (btnC) btnC.disabled = true;
+      hideYyliveOtpRow();
+      try {
+        const ok = await runYyliveStepsFrom('register');
+        const body = yylivePayloadFromModal();
+        yyliveLogLine('username: ' + body.username);
+        yyliveLogLine(ok ? 'Hoàn tất flow.' : 'Dừng ở bước lỗi — bấm Làm tiếp để chạy từ STT đã lưu.');
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.error || d.detail)) || e.message;
+        yyliveLogLine('Lỗi: ' + err);
+      } finally {
+        hideYyliveOtpRow();
+        btn.disabled = false;
+        if (btnC) btnC.disabled = false;
+      }
+    }
+
+    async function runYyliveContinue() {
+      const chromeProxy = applyChromeProfileProxy(yyliveProfileId, 'yyProxy');
+      const body = yylivePayloadFromModal();
+      if (chromeProxy) body.proxy = chromeProxy;
+      if (!body.username) { alert('Nhập username YYLIVE'); return; }
+      if (!body.proxy) {
+        alert('Proxy bắt buộc — nhập proxy ở cột Proxy của profile Chrome');
+        return;
+      }
+      if (!yyliveApi.api_reachable) {
+        alert('YYLIVE API chưa sẵn sàng. Đợi vài giây rồi thử lại.');
+        return;
+      }
+      const btn = document.getElementById('btnYyliveContinue');
+      const btnR = document.getElementById('btnYyliveRun');
+      btn.disabled = true;
+      if (btnR) btnR.disabled = true;
+      hideYyliveOtpRow();
+      try {
+        yyliveLogLine('Đọc STT từ DB rồi làm tiếp…');
+        let acc = null;
+        try {
+          acc = await findYyliveAccount(body.username);
+        } catch (_) {}
+        const cur = Math.max(0, Math.min(5, Number(acc && acc.provision_step) || 0));
+        if (cur >= 5) {
+          yyliveLogLine('Đã đủ STT 5/5 — không cần làm tiếp.');
+          return;
+        }
+        yyliveLogLine('STT hiện tại: ' + cur + '/5 — chạy từ bước ' + (cur + 1));
+        const startMap = {
+          0: 'register',
+          1: 'set_pin',
+          2: 'set_name',
+          3: 'bind_contact',
+          4: 'bind_bank',
+        };
+        const start = startMap[cur] || 'register';
+        if (start === 'bind_contact') {
+          if (body.bind_contact === 'email') {
+            if (!body.email || !body.email.includes('@')) {
+              alert('Chọn Gmail và nhập địa chỉ trước khi làm tiếp bước 4');
+              return;
+            }
+          } else if (!body.phone || body.phone.length !== 10) {
+            alert('Chọn SĐT và nhập 10 số trước khi làm tiếp bước 4');
+            return;
+          }
+        }
+        const ok = await runYyliveStepsFrom(start);
+        yyliveLogLine(ok ? 'Làm tiếp xong.' : 'Làm tiếp dừng ở bước lỗi.');
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.error || d.detail)) || e.message;
+        yyliveLogLine('Lỗi: ' + err);
+      } finally {
+        hideYyliveOtpRow();
+        btn.disabled = false;
+        if (btnR) btnR.disabled = false;
+      }
+    }
+
+    async function loadYyliveApi() {
+      try {
+        const health = await axios.get(YYLIVE_API + '/api/health', { timeout: 4000 });
+        const cfg = await axios.get(YYLIVE_API + '/api/ui-config', { timeout: 4000 });
+        yyliveApi = {
+          api_reachable: health.data?.status === 'ok',
+          api_key: cfg.data?.api_key || '',
+          default_login_password: cfg.data?.default_login_password || 'Valentine1',
+          default_fund_password: cfg.data?.default_pin || cfg.data?.default_fund_password || '2702',
+          default_pin: cfg.data?.default_pin || '2702',
+        };
+      } catch (_) {
+        yyliveApi = { api_reachable: false, api_key: '' };
+      }
+    }
+
     document.getElementById('lc79Username')?.addEventListener('blur', () => {
       const uname = document.getElementById('lc79Username').value.trim();
       if (uname) loadExistingLc79IntoForm(uname);
@@ -1182,11 +1797,24 @@
       const uname = document.getElementById('x66Username').value.trim();
       if (uname) loadExistingXoso66IntoForm(uname);
     });
+    document.getElementById('yyUsername')?.addEventListener('blur', () => {
+      const uname = document.getElementById('yyUsername').value.trim();
+      if (uname) loadExistingYyliveIntoForm(uname);
+    });
+    document.getElementById('yyOtp')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitYyliveOtp();
+      }
+    });
     document.getElementById('lc79Modal').addEventListener('click', (ev) => {
       if (ev.target.id === 'lc79Modal') closeLc79Modal();
     });
     document.getElementById('xoso66Modal').addEventListener('click', (ev) => {
       if (ev.target.id === 'xoso66Modal') closeXoso66Modal();
+    });
+    document.getElementById('yyliveModal').addEventListener('click', (ev) => {
+      if (ev.target.id === 'yyliveModal') closeYyliveModal();
     });
     document.getElementById('allgameModal').addEventListener('click', (ev) => {
       if (ev.target.id === 'allgameModal') closeAllgameModal();
@@ -1195,6 +1823,7 @@
     loadGlobalConfig();
     loadAllgamePortals();
     loadXoso66Api();
+    loadYyliveApi();
     loadList();
   </script>
 </body>

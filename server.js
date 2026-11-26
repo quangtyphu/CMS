@@ -79,6 +79,11 @@ const XOSO66_STANDALONE_DIR = process.env.XOSO66_STANDALONE_DIR
 const XOSO66_CONFIG_PATH = process.env.XOSO66_CONFIG_PATH
   || process.env.XOSO66_CONFIG
   || path.join(XOSO66_STANDALONE_DIR, 'xoso66_config.json');
+const YYLIVE_MITM_DIR_CFG = process.env.YYLIVE_MITM_DIR
+  || path.resolve(__dirname, '../YYLive/mitm-logs');
+const YYLIVE_CONFIG_PATH = process.env.YYLIVE_CONFIG_PATH
+  || process.env.YYLIVE_CONFIG
+  || path.join(YYLIVE_MITM_DIR_CFG, 'yylive_config.json');
 const BANKING_DEVICES_PATH = process.env.BANKING_DEVICES_PATH
   || path.resolve(__dirname, '../Banking/devices.json');
 const BANKING_ENV_PATH = process.env.BANKING_ENV_PATH
@@ -238,6 +243,35 @@ app.put('/api/xoso66-config', (req, res) => {
     res.json({ ok: true, path: XOSO66_CONFIG_PATH });
   } catch (err) {
     res.status(500).json({ ok: false, error: `Không lưu được xoso66_config: ${err.message}` });
+  }
+});
+
+app.get('/api/yylive-config', (req, res) => {
+  try {
+    const raw = fs.readFileSync(YYLIVE_CONFIG_PATH, 'utf8');
+    if (String(req.query.raw) === '1') {
+      res.type('text/plain').send(raw);
+      return;
+    }
+    const data = JSON.parse(raw);
+    res.json({ ok: true, path: YYLIVE_CONFIG_PATH, data });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: `Không đọc được yylive_config: ${err.message}` });
+  }
+});
+
+app.put('/api/yylive-config', (req, res) => {
+  try {
+    if (typeof req.body === 'string') {
+      fs.writeFileSync(YYLIVE_CONFIG_PATH, req.body, 'utf8');
+    } else {
+      const data = req.body || {};
+      const json = JSON.stringify(data, null, 2);
+      fs.writeFileSync(YYLIVE_CONFIG_PATH, json, 'utf8');
+    }
+    res.json({ ok: true, path: YYLIVE_CONFIG_PATH });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: `Không lưu được yylive_config: ${err.message}` });
   }
 });
 
@@ -7028,6 +7062,10 @@ const {
   XOSO66_CONFIG_PATH: XOSO66_CONFIG_PATH_SVC,
 } = require('./lib/xoso66_service');
 registerXoso66Routes(app);
+
+// YYLIVE: API Node + DB game_data/yylive.db + bridge mitm-logs/yylive_cms_bridge.py
+const { registerYyliveRoutes } = require('./lib/yylive_service');
+registerYyliveRoutes(app);
 
 registerAllgameRoutes(app, {
   onAfterLaunch(portalId, accLaunch, basePayload, callback) {

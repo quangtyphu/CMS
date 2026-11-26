@@ -37,6 +37,18 @@
     </div>
 
     <div class="menu-group">
+      <a class="menu-parent" href="#" onclick="toggleMenu('yylive', event)">YYLIVE <span class="caret" id="caret-yylive">▾</span></a>
+      <div id="menu-yylive" class="menu-children">
+        <a onclick="loadPage('QuanLyYYLive.html')">Quản lý tài khoản</a>
+        <a onclick="loadPage('yylive_lixi.html')">Lì Xì</a>
+        <a onclick="loadPage('YYLiveDepositOrders.html')">Quản Lý Lệnh Nạp</a>
+        <a onclick="loadPage('YYLiveWithdrawOrders.html')">Quản Lý Lệnh Rút</a>
+        <a onclick="loadPage('yylive_daily_profits.html')">Lợi Nhuận</a>
+        <a onclick="loadPage('config.html?target=yylive')">Cấu Hình</a>
+      </div>
+    </div>
+
+    <div class="menu-group">
       <a class="menu-parent" href="#" onclick="toggleMenu('allgame', event)">AllGame <span class="caret" id="caret-allgame">▾</span></a>
       <div id="menu-allgame" class="menu-children">
         <a onclick="loadPage('QuanLyAllGame.html')">Quản lý tài khoản</a>
@@ -94,6 +106,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       document.getElementById("menu-lc79").classList.remove("hidden");
       document.getElementById("menu-xoso66").classList.remove("hidden");
+      document.getElementById("menu-yylive").classList.remove("hidden");
       document.getElementById("menu-allgame").classList.remove("hidden");
     });
   </script>

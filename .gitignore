@@ -1,4 +1,23 @@
 # SQLite DB — vượt giới hạn GitHub / không nên version
 game_data.db
 game_data*.db
+game_data/
 chrome_profiles_data/
+
+# dữ liệu local, log, backup
+backups/
+logs/
+__pycache__/
+
+# tài khoản, proxy, cấu hình máy local
+accounts_export_*.csv
+vw008_accounts.txt
+proxy_*.txt
+chrome_launch_config.json
+
+# script tạm / one-off
+_*.ps1
+_*.py
+_*.js
+_*.txt
+.cursorignore

@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YYLIVE — Quản lý tài khoản</title>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 16px; background: #f5f6fa; color: #2c3e50; }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    .hint { font-size: 13px; color: #666; margin: 0 0 12px; }
+    .rt-toolbar {
+      position: fixed; top: 16px; right: 20px; z-index: 20;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+      background: rgba(255, 255, 255, 0.97); padding: 10px 12px; border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 13px;
+      max-width: min(320px, calc(100vw - 24px));
+    }
+    .rt-toolbar label { cursor: pointer; white-space: nowrap; }
+    .rt-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
+    #rtStatus { font-size: 12px; color: #666; text-align: right; line-height: 1.3; }
+    #btnRefresh {
+      width: 160px; padding: 10px; border: none; border-radius: 6px; background: #3498db; color: #fff;
+      cursor: pointer; font-size: 16px;
+    }
+    #btnRefresh:hover { background: #2980b9; }
+    #btnRefresh:disabled { opacity: 0.55; cursor: wait; }
+    .totals-bar {
+      display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 0 300px 10px 0;
+      padding: 10px 14px; background: #34495e; color: #fff; border-radius: 6px; font-size: 14px;
+    }
+    .acc-pagination-wrap {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      margin: 10px 0;
+      padding-right: min(340px, 35vw);
+      box-sizing: border-box;
+    }
+    .acc-search {
+      justify-self: start;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .acc-search input.acc-search-user {
+      padding: 6px 10px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      min-width: 160px;
+      max-width: 240px;
+      width: 100%;
+      font-size: 13px;
+      box-sizing: border-box;
+    }
+    .acc-search input.acc-search-user:focus {
+      outline: none;
+      border-color: #3498db;
+      box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.2);
+    }
+    .acc-pagination {
+      display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: center;
+      margin: 0; justify-self: center;
+    }
+    .acc-pagination button {
+      padding: 4px 8px; border: none; border-radius: 4px; background: #3498db; color: #fff;
+      cursor: pointer; font-size: 12px; margin-right: 0; min-width: 28px;
+    }
+    .acc-pagination button:hover { background: #2980b9; }
+    .acc-pagination button.active { background: #27ae60; }
+    .acc-pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .acc-page-info { font-size: 12px; color: #666; margin-left: 6px; }
+    .totals-bar .lbl { color: #bdc3c7; margin-right: 6px; }
+    .tot-bal { color: #2ecc71; font-weight: 700; }
+    .tot-profit-pos { color: #2ecc71; font-weight: 700; }
+    .tot-profit-neg { color: #e74c3c; font-weight: 700; }
+    .table-wrap { overflow-x: auto; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 900px; }
+    th, td { border: 1px solid #e8e8e8; padding: 8px 6px; text-align: center; vertical-align: middle; }
+    th { background: #c0392b; color: #fff; position: sticky; top: 0; white-space: nowrap; }
+    tr:nth-child(even) { background: #fafafa; }
+    td.left { text-align: left; padding-left: 10px; }
+    td.proxy { max-width: 220px; word-break: break-all; font-size: 12px; }
+    td.bank { white-space: nowrap; }
+    .empty { text-align: center; color: #888; padding: 28px; }
+    .msg { margin-top: 10px; font-size: 13px; min-height: 18px; }
+    .msg.err { color: #e74c3c; }
+
+    select.status-select {
+      min-width: 120px; padding: 4px 6px; border-radius: 4px; border: 1px solid #bdc3c7;
+      font-size: 12px; cursor: pointer;
+    }
+    select.status-select.playing { background: #2ecc71; color: #fff; font-weight: bold; border-color: #27ae60; }
+    select.status-select.status-du-ngay { background: #9b59b6; color: #fff; font-weight: bold; border-color: #8e44ad; }
+    select.status-select.done { background: #e74c3c; color: #fff; font-weight: bold; border-color: #c0392b; }
+    select.status-select.status-khoa { background: #95a5a6; color: #fff; font-weight: bold; border-color: #7f8c8d; }
+    select.status-select.status-khoa-nap { background: #e67e22; color: #fff; font-weight: bold; border-color: #d35400; }
+    select.status-select.saving { opacity: 0.55; }
+    select.status-select.saved { outline: 2px solid #f1c40f; }
+    select.status-select.error { border-color: #e74c3c; background: #fdecea !important; color: #c0392b !important; }
+
+    .inline-input {
+      width: 110px; max-width: 100%; padding: 4px 6px; border: none; border-bottom: 1px solid #ccc;
+      background: transparent; text-align: right; font-size: 13px; font-family: inherit;
+    }
+    .inline-input:focus { background: rgba(192,57,43,0.06); border-bottom-color: #c0392b; outline: none; }
+    .inline-input.saving { opacity: 0.55; }
+    .inline-input.saved { border-bottom-color: #27ae60; color: #1e8449; }
+    .inline-input.error { border-bottom-color: #e74c3c; color: #c0392b; }
+
+    #tbody tr.row-status-dang-choi { background: #b3ffcc; }
+    #tbody tr.row-status-du-ngay { background: #e6ccff; }
+    #tbody tr.row-status-het-tien { background: #ffb3b3; }
+    #tbody tr.row-status-khoa { background: #d5d8dc; }
+    #tbody tr.row-status-khoa-nap { background: #fde0c8; }
+    #tbody tr.row-status-dang-choi:hover { background: #99f0b8; }
+    #tbody tr.row-status-du-ngay:hover { background: #d9b3ff; }
+    #tbody tr.row-status-het-tien:hover { background: #ff9999; }
+    #tbody tr.row-status-khoa:hover { background: #c8ccd0; }
+    #tbody tr.row-status-khoa-nap:hover { background: #f5d0a9; }
+
+    .cell-actions { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+    button.btn-deposit, button.btn-withdraw, button.btn-check-bal,
+    button.btn-edit, button.btn-delete, button.btn-continue, button.btn-bind {
+      border: none; border-radius: 4px; color: #fff; cursor: pointer;
+      font-size: 12px; padding: 6px 10px; font-weight: 600;
+    }
+    button.btn-deposit { background: #16a085; }
+    button.btn-deposit:hover { background: #138d75; }
+    button.btn-deposit:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-withdraw { background: #e67e22; }
+    button.btn-withdraw:hover { background: #d35400; }
+    button.btn-withdraw:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-check-bal { background: #2980b9; }
+    button.btn-check-bal:hover { background: #1f6a9a; }
+    button.btn-check-bal:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-continue { background: #1abc9c; }
+    button.btn-continue:hover { background: #16a085; }
+    button.btn-continue:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-bind { background: #3498db; }
+    button.btn-bind:hover { background: #2980b9; }
+    button.btn-bind:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-edit { background: #8e44ad; }
+    button.btn-edit:hover { background: #7d3c98; }
+    button.btn-edit:disabled { opacity: 0.55; cursor: wait; }
+    button.btn-delete { background: #c0392b; }
+    button.btn-delete:hover { background: #a93226; }
+    button.btn-delete:disabled { opacity: 0.55; cursor: wait; }
+    .prov-step { font-weight: 700; white-space: nowrap; }
+    .prov-step.done { color: #27ae60; }
+    .prov-step.mid { color: #e67e22; }
+    .prov-step.low { color: #7f8c8d; }
+    .prov-step .prov-label { display: block; font-size: 11px; font-weight: 500; color: #555; }
+
+    #editModalOverlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55);
+      display: none; align-items: center; justify-content: center; z-index: 10000;
+    }
+    #editModalOverlay.open { display: flex; }
+    #editModalOverlay .edit-modal-box {
+      background: #fff; padding: 22px 24px; border-radius: 10px; max-width: 560px;
+      width: 94%; max-height: 90vh; overflow-y: auto;
+      box-shadow: 0 8px 30px rgba(0,0,0,.28);
+    }
+    #editModalOverlay h2 { margin: 0 0 14px; font-size: 1.15rem; color: #2c3e50; }
+    #editModalOverlay .edit-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px;
+    }
+    #editModalOverlay label {
+      display: block; font-size: 12px; color: #7f8c8d; margin-bottom: 3px; text-align: left;
+    }
+    #editModalOverlay input, #editModalOverlay select {
+      width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid #bdc3c7;
+      border-radius: 4px; font-size: 13px; font-family: inherit;
+    }
+    #editModalOverlay .full { grid-column: 1 / -1; }
+    #editModalOverlay .edit-actions {
+      display: flex; gap: 10px; margin-top: 16px;
+    }
+    #editModalOverlay .edit-actions button {
+      flex: 1; padding: 10px; border: none; border-radius: 6px; color: #fff;
+      font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    #editModalOverlay .btn-save-edit { background: #27ae60; }
+    #editModalOverlay .btn-save-edit:hover { background: #1e8449; }
+    #editModalOverlay .btn-save-edit:disabled { opacity: 0.55; cursor: wait; }
+    #editModalOverlay .btn-cancel-edit { background: #7f8c8d; }
+    #editModalOverlay .btn-cancel-edit:hover { background: #636e72; }
+
+    #bindModalOverlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55);
+      display: none; align-items: center; justify-content: center; z-index: 10001;
+    }
+    #bindModalOverlay.open { display: flex; }
+    #bindModalOverlay .bind-modal-box {
+      background: #fff; padding: 22px 24px; border-radius: 10px; max-width: 480px;
+      width: 94%; box-shadow: 0 8px 30px rgba(0,0,0,.28);
+    }
+    #bindModalOverlay h2 { margin: 0 0 8px; font-size: 1.15rem; color: #2c3e50; }
+    #bindModalOverlay .bind-sub { margin: 0 0 14px; font-size: 13px; color: #7f8c8d; }
+    #bindModalOverlay label { display: block; font-size: 12px; color: #7f8c8d; margin: 8px 0 3px; text-align: left; }
+    #bindModalOverlay input, #bindModalOverlay select {
+      width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #bdc3c7;
+      border-radius: 4px; font-size: 13px; font-family: inherit;
+    }
+    #bindModalOverlay .bind-channel { display: flex; gap: 16px; margin: 8px 0 4px; }
+    #bindModalOverlay .bind-channel label { display: flex; align-items: center; gap: 6px; margin: 0; color: #2c3e50; font-size: 14px; }
+    #bindModalOverlay .bind-otp-row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+    #bindModalOverlay .bind-otp-row input { flex: 1; }
+    #bindModalOverlay .bind-actions { display: flex; gap: 10px; margin-top: 16px; }
+    #bindModalOverlay .bind-actions button {
+      flex: 1; padding: 10px; border: none; border-radius: 6px; color: #fff;
+      font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    #bindModalOverlay .btn-bind-send { background: #3498db; }
+    #bindModalOverlay .btn-bind-send:hover { background: #2980b9; }
+    #bindModalOverlay .btn-bind-send:disabled { opacity: 0.55; cursor: wait; }
+    #bindModalOverlay .btn-bind-otp { background: #27ae60; }
+    #bindModalOverlay .btn-bind-otp:hover { background: #1e8449; }
+    #bindModalOverlay .btn-bind-otp:disabled { opacity: 0.55; cursor: wait; }
+    #bindModalOverlay .btn-bind-resend { background: #e67e22; flex: 0 0 auto; padding: 8px 12px; font-size: 12px; }
+    #bindModalOverlay .btn-bind-close { background: #7f8c8d; }
+    #bindModalOverlay .bind-log {
+      margin-top: 12px; max-height: 140px; overflow-y: auto; font-size: 12px;
+      background: #f8f9fa; padding: 8px; border-radius: 6px; text-align: left; white-space: pre-wrap;
+    }
+
+    #qrModalOverlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.7);
+      display: flex; align-items: center; justify-content: center; z-index: 9999;
+    }
+    #qrModalOverlay .qr-modal-box {
+      background: #fff; padding: 28px; border-radius: 12px; max-width: 480px; width: 92%;
+      text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,.3);
+    }
+    #qrModalOverlay .qr-info {
+      background: #f8f9fa; padding: 16px; border-radius: 8px; margin: 14px 0; text-align: left;
+    }
+    #qrModalOverlay .qr-info p { margin: 6px 0; font-size: 14px; }
+    #qrModalOverlay .qr-img {
+      max-width: 280px; width: 100%; border: 2px solid #ddd; border-radius: 8px;
+    }
+    #qrModalOverlay .qr-modal-actions { display: flex; gap: 10px; margin-top: 12px; }
+    #qrModalOverlay .btn-close-modal,
+    #qrModalOverlay .btn-send-3rd {
+      flex: 1; padding: 12px; font-size: 15px; color: #fff;
+      border: none; border-radius: 8px; cursor: pointer; font-weight: bold;
+    }
+    #qrModalOverlay .btn-close-modal { background: #3498db; }
+    #qrModalOverlay .btn-close-modal:hover { background: #2980b9; }
+    #qrModalOverlay .btn-send-3rd { background: #e67e22; }
+    #qrModalOverlay .btn-send-3rd:hover { background: #d35400; }
+    #qrModalOverlay .btn-send-3rd:disabled { opacity: 0.55; cursor: wait; }
+    #qrModalOverlay .btn-send-3rd.sent { background: #27ae60; }
+
+    th.th-diemdanh, td.td-diemdanh { min-width: 260px; white-space: nowrap; font-size: 12px; text-align: left; }
+    .mini-days { display: flex; flex-wrap: nowrap; gap: 3px; align-items: center; justify-content: flex-start; }
+    .mini-day {
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
+      width: 26px; height: 26px; min-width: 26px; padding: 0; border-radius: 3px; font-size: 11px; line-height: 1;
+      border: 1px solid #ddd; background: #f4f6f7; box-sizing: border-box;
+    }
+    .mini-day.mini-done { background: #27ae60; border-color: #1e8449; color: #fff; }
+    .mini-day.mini-claim { background: #e67e22; border-color: #d35400; color: #fff; font-weight: 700; }
+    .mini-day.mini-pending { background: #ecf0f1; border-color: #bdc3c7; color: #7f8c8d; }
+    .mini-day.mini-none { background: #fff; border-color: #ddd; color: #bdc3c7; }
+    .mini-day.mini-orphan {
+      background: #90a4ae; border-color: #607d8b; color: #fff;
+      opacity: 0.65;
+    }
+    .mini-day.mini-today-wait {
+      background: #e74c3c; border-color: #c0392b; color: #fff;
+    }
+    .mini-day.current { outline: 2px solid #8e44ad; outline-offset: 0; }
+    .mini-day.current.mini-today-wait { outline-color: #c0392b; }
+    .mini-day-num { font-size: 11px; color: inherit; opacity: 0.95; }
+    .mini-day.mini-check .mini-day-num { color: #666; opacity: 1; font-size: 12px; }
+    .mini-day.mini-check .mini-day-icon { font-size: 13px; line-height: 1; }
+    button.mini-day.mini-check {
+      cursor: pointer; border: 1px solid #8e44ad; background: #e8daef; color: #6c3483;
+      font-family: inherit; width: auto; min-width: 28px; height: 26px; padding: 0 4px;
+    }
+    button.mini-day.mini-check:hover:not(:disabled) { background: #d7bde2; }
+    button.mini-day.mini-check:disabled { opacity: 0.5; cursor: wait; }
+
+  </style>
+</head>
+<body>
+  <div id="rtToolbar" class="rt-toolbar">
+    <button type="button" id="btnRefresh" title="Tải lại danh sách từ DB (không gọi site)">🔄 Refresh</button>
+    <div class="rt-toolbar-row">
+      <label>
+        <input type="checkbox" id="rtAuto" onchange="rtSetup()"> Tự động làm mới
+      </label>
+      <label>
+        mỗi
+        <input type="number" id="rtInterval" min="2" step="1" value="10"
+          onchange="rtSetup()"
+          style="width:56px;padding:4px 6px;font-size:13px;border-radius:4px;border:1px solid #ccc;text-align:center;">
+        giây
+      </label>
+    </div>
+    <span id="rtStatus"></span>
+  </div>
+  <h1>YYLIVE — Quản lý tài khoản</h1>
+  <p class="hint">DB: <code>CMS/game_data/yylive.db</code> · Khóa <b>username</b> · API <code>/yylive-api</code></p>
+
+  <div class="totals-bar">
+    <span><span class="lbl">Tổng acc:</span> <span id="totCount">0</span></span>
+    <span><span class="lbl">Tổng số dư:</span> <span class="tot-bal" id="totBalance">0</span></span>
+    <span><span class="lbl">Tổng nạp ngày:</span> <span class="tot-bal" id="totDepDay">0</span></span>
+    <span><span class="lbl">Tổng rút ngày:</span> <span class="tot-bal" id="totWdDay">0</span></span>
+    <span><span class="lbl">Lợi nhuận ngày:</span> <span id="totProfitDay">0</span></span>
+    <span><span class="lbl">Tổng cược ngày:</span> <span class="tot-bal" id="totBetDay">0</span></span>
+    <span><span class="lbl">Tổng nạp:</span> <span class="tot-bal" id="totDep">0</span></span>
+    <span><span class="lbl">Tổng rút:</span> <span class="tot-bal" id="totWd">0</span></span>
+    <span><span class="lbl">Tổng lợi nhuận:</span> <span id="totProfit">0</span></span>
+  </div>
+
+  <div class="acc-pagination-wrap" data-acc-pagination>
+    <div class="acc-search">
+      <input type="text" class="acc-search-user" placeholder="Tìm username…" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="acc-pagination" aria-label="Phân trang tài khoản"></div>
+    <div aria-hidden="true"></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Username</th>
+          <th>Bước</th>
+          <th>SĐT / Email</th>
+          <th>Bank / STK</th>
+          <th>Proxy</th>
+          <th>Thiết Bị</th>
+          <th>Số dư</th>
+          <th>Tổng cược ngày</th>
+          <th class="th-diemdanh" title="Điểm danh 7 ngày — xanh đã nhận · cam được nhận · đỏ hôm nay chưa nhận">Điểm danh</th>
+          <th>Tổng nạp ngày</th>
+          <th>Tổng nạp</th>
+          <th>Tổng rút</th>
+          <th>Trạng thái</th>
+          <th>Thao Tác</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="15" class="empty">Đang tải…</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="acc-pagination-wrap" data-acc-pagination>
+    <div class="acc-search">
+      <input type="text" class="acc-search-user" placeholder="Tìm username…" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="acc-pagination" aria-label="Phân trang tài khoản"></div>
+    <div aria-hidden="true"></div>
+  </div>
+  <div id="msg" class="msg"></div>
+
+  <div id="editModalOverlay" aria-hidden="true">
+    <div class="edit-modal-box" role="dialog" aria-labelledby="editModalTitle">
+      <h2 id="editModalTitle">Sửa tài khoản</h2>
+      <form id="editForm" autocomplete="off">
+        <div class="edit-grid">
+          <div class="full">
+            <label>Username (không đổi)</label>
+            <input type="text" id="edit_username" readonly>
+          </div>
+          <div>
+            <label>Password</label>
+            <input type="text" id="edit_password" placeholder="Mật khẩu đăng nhập">
+          </div>
+          <div>
+            <label>MK quỹ / PIN</label>
+            <input type="text" id="edit_fund_password" placeholder="Fund password">
+          </div>
+          <div>
+            <label>SĐT</label>
+            <input type="text" id="edit_phone" maxlength="15">
+          </div>
+          <div>
+            <label>Tên chủ TK</label>
+            <input type="text" id="edit_account_holder">
+          </div>
+          <div>
+            <label>Ngân hàng (code)</label>
+            <select id="edit_bank_code">
+              <option value="">—</option>
+              <option value="MSB">MSB</option>
+              <option value="VPB">VPBank</option>
+              <option value="PGB">PGbank</option>
+              <option value="VCB">Vietcombank</option>
+              <option value="VIB">VIB</option>
+              <option value="TCB">Techcombank</option>
+              <option value="ACB">ACB</option>
+              <option value="SAB">SEABANK</option>
+            </select>
+          </div>
+          <div>
+            <label>Số TK</label>
+            <input type="text" id="edit_account_number">
+          </div>
+          <div class="full">
+            <label>Proxy</label>
+            <input type="text" id="edit_proxy" placeholder="host:port:user:pass">
+          </div>
+          <div>
+            <label>Thiết bị</label>
+            <input type="text" id="edit_device">
+          </div>
+          <div>
+            <label>Trạng thái</label>
+            <select id="edit_status"></select>
+          </div>
+          <div>
+            <label>Số dư</label>
+            <input type="number" id="edit_balance" min="0" step="1">
+          </div>
+          <div>
+            <label>Tổng cược ngày</label>
+            <input type="number" id="edit_bet_day_total" min="0" step="1">
+          </div>
+          <div>
+            <label>Email (Gmail)</label>
+            <input type="text" id="edit_email" placeholder="user@gmail.com">
+          </div>
+          <div>
+            <label>Bước provision (0–5)</label>
+            <input type="number" id="edit_provision_step" min="0" max="5" step="1">
+          </div>
+        </div>
+        <div class="edit-actions">
+          <button type="submit" class="btn-save-edit" id="btnSaveEdit">Lưu</button>
+          <button type="button" class="btn-cancel-edit" id="btnCancelEdit">Huỷ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="bindModalOverlay" aria-hidden="true">
+    <div class="bind-modal-box" role="dialog" aria-labelledby="bindModalTitle">
+      <h2 id="bindModalTitle">Liên kết SĐT / Gmail</h2>
+      <p class="bind-sub" id="bindModalSub">—</p>
+      <div class="bind-channel">
+        <label><input type="radio" name="bindChannel" value="phone" checked onchange="onBindChannelChange()"> SĐT</label>
+        <label><input type="radio" name="bindChannel" value="email" onchange="onBindChannelChange()"> Gmail</label>
+      </div>
+      <div id="bindPhoneWrap">
+        <label for="bindPhone">SĐT (10 số)</label>
+        <input type="text" id="bindPhone" maxlength="15" placeholder="09xxxxxxxx">
+      </div>
+      <div id="bindEmailWrap" style="display:none">
+        <label for="bindEmail">Gmail</label>
+        <input type="text" id="bindEmail" placeholder="user@gmail.com">
+      </div>
+      <div id="bindOtpWrap" style="display:none">
+        <label for="bindOtp">OTP</label>
+        <div class="bind-otp-row">
+          <input type="text" id="bindOtp" maxlength="8" placeholder="Nhập OTP vừa nhận">
+          <button type="button" class="btn-bind-resend" id="btnBindResend" onclick="resendBindOtp()">Lấy lại OTP</button>
+        </div>
+      </div>
+      <div class="bind-actions">
+        <button type="button" class="btn-bind-close" onclick="closeBindModal()">Đóng</button>
+        <button type="button" class="btn-bind-send" id="btnBindSend" onclick="sendBindOtp()">Gửi OTP</button>
+        <button type="button" class="btn-bind-otp" id="btnBindVerify" style="display:none" onclick="verifyBindOtp()">Xác nhận OTP</button>
+      </div>
+      <div class="bind-log" id="bindLog"></div>
+    </div>
+  </div>
+
+  <script>
+    const API = '/yylive-api/api/accounts';
+    const API_ROOT = '/yylive-api/api';
+    /** Lợi nhuận ngày — lấy cùng logic menu Lợi Nhuận (daily-profits). */
+    let profitDayFromApi = null;
+    const ACCOUNT_STATUSES = [
+      'Đang Chơi',
+      'Đủ ngày',
+      'Hết Tiền',
+      'Khoá Nạp',
+      'Khoá',
+      'Lỗi',
+      'Lỗi proxy',
+      'new',
+      'fund_password_ok',
+      'bank_linked',
+      'registered',
+      'ready',
+      'provisioning',
+    ];
+    const STATUS_SORT_PRIORITY = {
+      'Đang Chơi': 1,
+      'Hết Tiền': 2,
+      'Đủ ngày': 3,
+      'Đủ Ngày': 3,
+      'Khoá Nạp': 4,
+      'Khoá': 5,
+      'Khóa': 5,
+    };
+    let accounts = [];
+    let accPage = 1;
+    const accLimit = 50;
+    let accUsernameQuery = '';
+    let bindUsername = null;
+    let bindAfterContinue = false;
+    const PROV_LABELS = {
+      0: 'Chưa bắt đầu',
+      1: 'Đăng ký',
+      2: 'PIN',
+      3: 'Tên',
+      4: 'Liên kết SĐT/Gmail',
+      5: 'Bank',
+    };
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtNum(n) {
+      return Math.round(Number(n) || 0).toLocaleString('vi-VN', {
+        maximumFractionDigits: 0,
+      });
+    }
+
+    function bankStk(a) {
+      const bank = String(a.bank_code || a.bank_name || '').trim();
+      const stk = String(a.account_number || '').trim();
+      if (bank && stk) return bank + ' / ' + stk;
+      return bank || stk || '—';
+    }
+
+    function statusSortKey(status) {
+      const s = String(status || '').trim();
+      return STATUS_SORT_PRIORITY[s] ?? 99;
+    }
+
+    function sortAccounts(rows) {
+      // Trạng thái → cược ngày (cao→thấp) → số dư (cao→thấp) → username
+      return [...rows].sort((a, b) => {
+        const d = statusSortKey(a.status) - statusSortKey(b.status);
+        if (d !== 0) return d;
+        const bet =
+          (Number(b.bet_day_total) || 0) - (Number(a.bet_day_total) || 0);
+        if (bet !== 0) return bet;
+        const bal = (Number(b.balance) || 0) - (Number(a.balance) || 0);
+        if (bal !== 0) return bal;
+        return String(a.username || '').localeCompare(String(b.username || ''), 'vi');
+      });
+    }
+
+    function statusRowClass(status) {
+      const s = String(status || '').trim();
+      if (s === 'Đang Chơi') return 'row-status-dang-choi';
+      if (s === 'Đủ ngày' || s === 'Đủ Ngày') return 'row-status-du-ngay';
+      if (s === 'Hết Tiền') return 'row-status-het-tien';
+      if (s === 'Khoá Nạp') return 'row-status-khoa-nap';
+      if (s === 'Khoá' || s === 'Khóa') return 'row-status-khoa';
+      return '';
+    }
+
+    function statusSelectClasses(status) {
+      const s = String(status || '').trim();
+      const cls = ['status-select'];
+      if (s === 'Đang Chơi') cls.push('playing');
+      else if (s === 'Đủ ngày' || s === 'Đủ Ngày') cls.push('status-du-ngay');
+      else if (s === 'Hết Tiền') cls.push('done');
+      else if (s === 'Khoá Nạp') cls.push('status-khoa-nap');
+      else if (s === 'Khoá' || s === 'Khóa') cls.push('status-khoa');
+      return cls.join(' ');
+    }
+
+    function applyStatusSelectStyle(sel) {
+      sel.classList.remove('playing', 'status-du-ngay', 'done', 'status-khoa', 'status-khoa-nap');
+      const s = String(sel.value || '').trim();
+      if (s === 'Đang Chơi') sel.classList.add('playing');
+      else if (s === 'Đủ ngày' || s === 'Đủ Ngày') sel.classList.add('status-du-ngay');
+      else if (s === 'Hết Tiền') sel.classList.add('done');
+      else if (s === 'Khoá Nạp') sel.classList.add('status-khoa-nap');
+      else if (s === 'Khoá' || s === 'Khóa') sel.classList.add('status-khoa');
+    }
+
+    function statusOptions(selected) {
+      const sel = String(selected || '');
+      const opts = [...ACCOUNT_STATUSES];
+      if (sel && !opts.includes(sel)) opts.push(sel);
+      return opts.map((o) =>
+        `<option value="${esc(o)}"${o === sel ? ' selected' : ''}>${esc(o)}</option>`
+      ).join('');
+    }
+
+    function setMsg(text, isErr) {
+      const el = document.getElementById('msg');
+      el.textContent = text || '';
+      el.className = 'msg' + (isErr ? ' err' : '');
+    }
+
+    function accFilteredRows() {
+      const q = String(accUsernameQuery || '').trim().toLowerCase();
+      if (!q) return accounts;
+      return accounts.filter((row) => String(row.username || '').toLowerCase().includes(q));
+    }
+
+    function accTotalPages() {
+      return Math.max(1, Math.ceil(accFilteredRows().length / accLimit));
+    }
+
+    function clampAccPage() {
+      const pages = accTotalPages();
+      if (accPage > pages) accPage = pages;
+      if (accPage < 1) accPage = 1;
+    }
+
+    function syncAccSearchInputs() {
+      document.querySelectorAll('.acc-search-user').forEach((el) => {
+        if (el.value !== accUsernameQuery) el.value = accUsernameQuery;
+      });
+    }
+
+    function applyAccUsernameFilter(raw, opts) {
+      const next = String(raw || '');
+      const resetPage = !opts || opts.resetPage !== false;
+      if (next === accUsernameQuery && !(opts && opts.force)) return;
+      accUsernameQuery = next;
+      syncAccSearchInputs();
+      if (resetPage) accPage = 1;
+      else clampAccPage();
+      render();
+    }
+
+    function goAccPage(page) {
+      const next = parseInt(page, 10);
+      if (!Number.isFinite(next)) return;
+      accPage = next;
+      clampAccPage();
+      render();
+    }
+
+    function renderAccPagination(totalItems, totalPages, filterHint) {
+      document.querySelectorAll('[data-acc-pagination] .acc-pagination').forEach((container) => {
+        container.innerHTML = '';
+        if (totalPages <= 1) {
+          const info = document.createElement('span');
+          info.className = 'acc-page-info';
+          info.textContent = 'Tổng ' + totalItems + ' tài khoản' + filterHint;
+          container.appendChild(info);
+          return;
+        }
+
+        const addBtn = (label, page, opts) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.dataset.accPage = String(page);
+          if (opts && opts.active) b.classList.add('active');
+          if (opts && opts.disabled) b.disabled = true;
+          container.appendChild(b);
+        };
+
+        addBtn('<<', 1, { disabled: accPage === 1 });
+        addBtn('<', accPage - 1, { disabled: accPage === 1 });
+
+        const maxButtons = 7;
+        let start = Math.max(1, accPage - Math.floor(maxButtons / 2));
+        let finish = Math.min(totalPages, start + maxButtons - 1);
+        if (finish - start < maxButtons - 1) start = Math.max(1, finish - maxButtons + 1);
+
+        for (let i = start; i <= finish; i++) {
+          addBtn(String(i), i, { active: i === accPage });
+        }
+
+        addBtn('>', accPage + 1, { disabled: accPage === totalPages });
+        addBtn('>>', totalPages, { disabled: accPage === totalPages });
+
+        const info = document.createElement('span');
+        info.className = 'acc-page-info';
+        info.textContent = ' Tổng ' + totalItems + ' tài khoản - Trang ' + accPage + '/' + totalPages + filterHint;
+        container.appendChild(info);
+      });
+    }
+
+    function render() {
+      const tb = document.getElementById('tbody');
+      renderTotalsOnly();
+      clampAccPage();
+      const filtered = accFilteredRows();
+      const pages = accTotalPages();
+      const offset = (accPage - 1) * accLimit;
+      const pageRows = filtered.slice(offset, offset + accLimit);
+      const filterHint = String(accUsernameQuery || '').trim()
+        ? ' · ' + filtered.length + '/' + accounts.length + ' khớp'
+        : '';
+      renderAccPagination(filtered.length, pages, filterHint);
+      syncAccSearchInputs();
+
+      if (!accounts.length) {
+        tb.innerHTML = '<tr><td colspan="15" class="empty">Chưa có tài khoản trong yylive.db</td></tr>';
+        return;
+      }
+      if (!pageRows.length) {
+        tb.innerHTML = '<tr><td colspan="15" class="empty">Không có tài khoản khớp</td></tr>';
+        return;
+      }
+
+      tb.innerHTML = pageRows.map((a, i) => {
+        const st = String(a.status || 'new');
+        const user = String(a.username || '');
+        const step = Math.max(0, Math.min(5, Number(a.provision_step) || 0));
+        const stepCls = step >= 5 ? 'done' : (step >= 3 ? 'mid' : 'low');
+        const stepLabel = a.provision_step_label || PROV_LABELS[step] || '';
+        const contact = String(a.phone || a.email || '—');
+        const contBtn = step < 5
+          ? `<button type="button" class="btn-continue" data-continue="${esc(user)}">Làm tiếp</button>`
+          : '';
+        const bindBtn = step < 5
+          ? `<button type="button" class="btn-bind" data-bind="${esc(user)}">Liên kết</button>`
+          : '';
+        return `<tr class="${statusRowClass(st)}" data-username="${esc(user)}">
+          <td>${offset + i + 1}</td>
+          <td><b>${esc(user)}</b></td>
+          <td class="prov-step ${stepCls}">${step}/5<span class="prov-label">${esc(stepLabel)}</span></td>
+          <td>${esc(contact)}</td>
+          <td class="bank left">${esc(bankStk(a))}</td>
+          <td class="proxy left">${esc(a.proxy || '—')}</td>
+          <td>${esc(a.device || '—')}</td>
+          <td>${fmtNum(a.balance)}</td>
+          <td><input class="inline-input" type="number" min="0" step="1"
+            data-field="bet_day_total" value="${Number(a.bet_day_total) || 0}"></td>
+          <td class="td-diemdanh">${renderDiemdanhCell(a)}</td>
+          <td>${fmtNum(a.deposit_day_total)}</td>
+          <td>${fmtNum(a.deposit_total)}</td>
+          <td>${fmtNum(a.withdraw_total)}</td>
+          <td><select class="${statusSelectClasses(st)}" data-field="status">${statusOptions(st)}</select></td>
+          <td><div class="cell-actions">
+            ${contBtn}
+            ${bindBtn}
+            <button type="button" class="btn-check-bal" data-bal="${esc(user)}">Check số dư</button>
+            <button type="button" class="btn-deposit" data-dep="${esc(user)}">Nạp</button>
+            <button type="button" class="btn-withdraw" data-wd="${esc(user)}">Rút</button>
+            <button type="button" class="btn-edit" data-edit="${esc(user)}">Sửa</button>
+            <button type="button" class="btn-delete" data-del="${esc(user)}">Xoá</button>
+          </div></td>
+        </tr>`;
+      }).join('');
+
+      bindStatusSelects();
+      bindBetDayInputs();
+      bindDepositWithdraw();
+      bindEditDelete();
+      bindProvisionActions();
+      bindDiemdanhSync();
+    }
+
+    function renderDiemdanhCell(row) {
+      const cur = Number(row.diemdanh_current_day) || 0;
+      const days = Array.isArray(row.diemdanh_week_days) ? row.diemdanh_week_days : [];
+      const lastN = Number(row.diemdanh_last_claim_day) || 0;
+      const lastD = row.diemdanh_last_claim_vn_day || '';
+      const claimedToday = row.diemdanh_today_claimed === true;
+      const badges = (days.length ? days : [1,2,3,4,5,6,7].map((d) => ({ day: d, label: '—', css: 'mini-none' }))).map((d) => {
+        const day = Number(d.day) || 0;
+        const isCur = cur > 0 && day === cur;
+        const cls = 'mini-day ' + (d.css || 'mini-none') + (isCur ? ' current' : '');
+        let tip = 'Ngày ' + day + ': ';
+        if (d.css === 'mini-today-wait') tip += 'Hôm nay chưa nhận';
+        else if (d.orphan) tip += '✓ cũ (đứt chuỗi)';
+        else if (d.status === 4 || d.css === 'mini-done') {
+          tip += 'Đã nhận';
+          if (claimedToday && day === lastN) tip += ' hôm nay';
+          else if (lastD && day === lastN) tip += ' · ' + lastD;
+        } else if (d.status === 2 || d.css === 'mini-claim') tip += 'Được nhận';
+        else if (d.status === 1 || d.css === 'mini-pending') tip += 'Chưa đủ';
+        else tip += '—';
+        if (isCur && d.css !== 'mini-today-wait') tip += ' · đang điểm danh';
+        return `<span class="${cls}" title="${esc(tip)}">`
+          + `<span class="mini-day-num">D${day}</span></span>`;
+      }).join('');
+      return `<div class="mini-cell-wrap">`
+        + `<div class="mini-days">${badges}`
+        + `<button type="button" class="mini-day mini-check" data-dd-sync="${esc(row.username || '')}" `
+        + `title="Giống Đủ ngày: check → rút (nếu đủ) → điểm danh"><span class="mini-day-num">Ck</span>`
+        + `<span class="mini-day-icon">↻</span></button></div></div>`;
+    }
+
+    function bindDiemdanhSync() {
+      document.querySelectorAll('button.mini-check[data-dd-sync]').forEach((btn) => {
+        btn.onclick = async () => {
+          const username = btn.getAttribute('data-dd-sync') || '';
+          if (!username) return;
+          btn.disabled = true;
+          setMsg('Đang rút + điểm danh (Đủ ngày): ' + username + '…');
+          try {
+            const { data } = await axios.post(
+              API + '/' + encodeURIComponent(username) + '/diemdanh',
+              { flow: true, delay_sec: 0, reason: 'cms_ck' },
+              { timeout: 620000 }
+            );
+            if (data && data.diemdanh) {
+              const idx = accounts.findIndex((a) => a.username === username);
+              if (idx >= 0) {
+                accounts[idx] = { ...accounts[idx], ...data.diemdanh };
+              }
+              render();
+            } else {
+              await loadAccounts();
+            }
+            const act = (data && data.action) || '';
+            const err = (data && (data.error || data.detail)) || '';
+            const ok = !!(data && data.ok);
+            setMsg(
+              (ok ? 'Đủ ngày OK: ' : 'Đủ ngày lỗi: ') + username
+                + (act ? ' (' + act + ')' : '')
+                + (err && !ok ? ' — ' + err : ''),
+              !ok
+            );
+          } catch (e) {
+            const d = e.response && e.response.data;
+            setMsg('Lỗi rút + điểm danh: ' + ((d && (d.detail || d.error)) || e.message), true);
+          } finally {
+            btn.disabled = false;
+          }
+        };
+      });
+    }
+
+    function setProfitEl(id, value) {
+      const el = document.getElementById(id);
+      const n = Number(value) || 0;
+      el.textContent = (n > 0 ? '+' : '') + fmtNum(n);
+      el.className = n >= 0 ? 'tot-profit-pos' : 'tot-profit-neg';
+    }
+
+    function renderTotalsOnly() {
+      document.getElementById('totCount').textContent = String(accounts.length);
+      const sumBal = accounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+      document.getElementById('totBalance').textContent = fmtNum(sumBal);
+      const sumDepDay = accounts.reduce((s, a) => s + (Number(a.deposit_day_total) || 0), 0);
+      document.getElementById('totDepDay').textContent = fmtNum(sumDepDay);
+      const sumWdDay = accounts.reduce((s, a) => s + (Number(a.withdraw_day_total) || 0), 0);
+      document.getElementById('totWdDay').textContent = fmtNum(sumWdDay);
+      const sumBet = accounts.reduce((s, a) => s + (Number(a.bet_day_total) || 0), 0);
+      document.getElementById('totBetDay').textContent = fmtNum(sumBet);
+      const sumDep = accounts.reduce((s, a) => s + (Number(a.deposit_total) || 0), 0);
+      document.getElementById('totDep').textContent = fmtNum(sumDep);
+      const sumWd = accounts.reduce((s, a) => s + (Number(a.withdraw_total) || 0), 0);
+      document.getElementById('totWd').textContent = fmtNum(sumWd);
+      // Tổng lợi nhuận = rút + số dư − nạp (theo danh sách acc đang mở)
+      setProfitEl('totProfit', sumWd + sumBal - sumDep);
+      // Lợi nhuận ngày = đúng số menu Lợi Nhuận (API daily-profits)
+      if (profitDayFromApi != null) setProfitEl('totProfitDay', profitDayFromApi);
+      else setProfitEl('totProfitDay', 0);
+    }
+
+    function bindBetDayInputs() {
+      document.querySelectorAll('#tbody tr').forEach((tr) => {
+        const username = tr.dataset.username;
+        const inp = tr.querySelector('input.inline-input[data-field="bet_day_total"]');
+        if (!inp || !username) return;
+        const save = async () => {
+          const val = Number(inp.value) || 0;
+          inp.value = String(val);
+          inp.classList.add('saving');
+          try {
+            await axios.put(API + '/' + encodeURIComponent(username), {
+              bet_day_total: val,
+            });
+            inp.classList.remove('saving', 'error');
+            inp.classList.add('saved');
+            setTimeout(() => inp.classList.remove('saved'), 800);
+            const idx = accounts.findIndex((a) => a.username === username);
+            if (idx >= 0) {
+              accounts[idx] = { ...accounts[idx], bet_day_total: val };
+            }
+            renderTotalsOnly();
+            setMsg('Đã cập nhật tổng cược ngày: ' + username + ' → ' + fmtNum(val));
+          } catch (e) {
+            inp.classList.add('error');
+            const d = e.response?.data;
+            setMsg(
+              'Lỗi tổng cược ngày: ' + ((d && (d.detail || d.error)) || e.message),
+              true
+            );
+          } finally {
+            inp.classList.remove('saving');
+          }
+        };
+        inp.addEventListener('blur', save);
+        inp.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            inp.blur();
+          }
+        });
+      });
+    }
+
+    function bindDepositWithdraw() {
+      document.querySelectorAll('#tbody button.btn-check-bal[data-bal]').forEach((btn) => {
+        btn.addEventListener('click', () => doCheckBalance(btn.getAttribute('data-bal'), btn));
+      });
+      document.querySelectorAll('#tbody button.btn-deposit[data-dep]').forEach((btn) => {
+        btn.addEventListener('click', () => doDeposit(btn.getAttribute('data-dep'), btn));
+      });
+      document.querySelectorAll('#tbody button.btn-withdraw[data-wd]').forEach((btn) => {
+        btn.addEventListener('click', () => doWithdraw(btn.getAttribute('data-wd'), btn));
+      });
+    }
+
+    function bindEditDelete() {
+      document.querySelectorAll('#tbody button.btn-edit[data-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => openEditModal(btn.getAttribute('data-edit')));
+      });
+      document.querySelectorAll('#tbody button.btn-delete[data-del]').forEach((btn) => {
+        btn.addEventListener('click', () => doDeleteAccount(btn.getAttribute('data-del'), btn));
+      });
+    }
+
+    function bindProvisionActions() {
+      document.querySelectorAll('#tbody button.btn-continue[data-continue]').forEach((btn) => {
+        btn.addEventListener('click', () => doContinueProvision(btn.getAttribute('data-continue'), btn));
+      });
+      document.querySelectorAll('#tbody button.btn-bind[data-bind]').forEach((btn) => {
+        btn.addEventListener('click', () => openBindModal(btn.getAttribute('data-bind'), false));
+      });
+    }
+
+    function bindLogLine(msg) {
+      const box = document.getElementById('bindLog');
+      const t = new Date().toLocaleTimeString();
+      box.textContent = t + ' — ' + msg + '\n' + box.textContent;
+    }
+
+    function selectedBindChannel() {
+      const el = document.querySelector('input[name="bindChannel"]:checked');
+      return el ? el.value : 'phone';
+    }
+
+    function onBindChannelChange() {
+      const ch = selectedBindChannel();
+      document.getElementById('bindPhoneWrap').style.display = ch === 'phone' ? '' : 'none';
+      document.getElementById('bindEmailWrap').style.display = ch === 'email' ? '' : 'none';
+    }
+
+    function closeBindModal() {
+      const overlay = document.getElementById('bindModalOverlay');
+      overlay.classList.remove('open');
+      overlay.setAttribute('aria-hidden', 'true');
+      bindUsername = null;
+      bindAfterContinue = false;
+      document.getElementById('bindOtpWrap').style.display = 'none';
+      document.getElementById('btnBindVerify').style.display = 'none';
+      document.getElementById('btnBindSend').style.display = '';
+      document.getElementById('bindOtp').value = '';
+      document.getElementById('bindLog').textContent = '';
+    }
+
+    function openBindModal(username, fromContinue) {
+      const acc = accounts.find((a) => a.username === username);
+      if (!acc) {
+        setMsg('Không tìm thấy acc: ' + username, true);
+        return;
+      }
+      bindUsername = username;
+      bindAfterContinue = !!fromContinue;
+      document.getElementById('bindModalTitle').textContent = 'Liên kết — ' + username;
+      document.getElementById('bindModalSub').textContent =
+        'Bước hiện tại: ' + (Number(acc.provision_step) || 0) + '/5 · ' +
+        (acc.provision_step_label || PROV_LABELS[Number(acc.provision_step) || 0] || '');
+      document.getElementById('bindPhone').value = String(acc.phone || '');
+      document.getElementById('bindEmail').value = String(acc.email || '');
+      const preferEmail = String(acc.bind_contact || '').toLowerCase() === 'email' ||
+        (!acc.phone && acc.email);
+      document.querySelector('input[name="bindChannel"][value="phone"]').checked = !preferEmail;
+      document.querySelector('input[name="bindChannel"][value="email"]').checked = !!preferEmail;
+      onBindChannelChange();
+      document.getElementById('bindOtpWrap').style.display = 'none';
+      document.getElementById('btnBindVerify').style.display = 'none';
+      document.getElementById('btnBindSend').style.display = '';
+      document.getElementById('bindOtp').value = '';
+      document.getElementById('bindLog').textContent = '';
+      const overlay = document.getElementById('bindModalOverlay');
+      overlay.classList.add('open');
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+
+    function provisionBodyFromAcc(acc, extra) {
+      const bank = String(acc.bank_code || acc.bank_name || '').trim();
+      return Object.assign({
+        username: acc.username,
+        password: acc.password && acc.password !== '******' ? acc.password : '',
+        phone: acc.phone || '',
+        email: acc.email || '',
+        account_holder: acc.account_holder || '',
+        proxy: acc.proxy || '',
+        fund_password: acc.fund_password && acc.fund_password !== '******' ? acc.fund_password : '2702',
+        pin: acc.fund_password && acc.fund_password !== '******' ? acc.fund_password : '2702',
+        bank,
+        bank_code: bank,
+        bank_name: bank,
+        account_number: acc.account_number || '',
+        device: acc.device || '',
+        device_id: acc.device_id || '',
+        branch: 'HN',
+        bind_contact: acc.bind_contact || '',
+      }, extra || {});
+    }
+
+    async function sendBindOtp() {
+      if (!bindUsername) return;
+      const acc = accounts.find((a) => a.username === bindUsername);
+      if (!acc) return;
+      const ch = selectedBindChannel();
+      const phone = document.getElementById('bindPhone').value.trim();
+      const email = document.getElementById('bindEmail').value.trim();
+      if (ch === 'phone' && (!phone || phone.length < 9)) {
+        alert('Nhập SĐT hợp lệ');
+        return;
+      }
+      if (ch === 'email' && (!email || !email.includes('@'))) {
+        alert('Nhập Gmail hợp lệ');
+        return;
+      }
+      if (!acc.proxy) {
+        alert('Acc chưa có proxy');
+        return;
+      }
+      const btn = document.getElementById('btnBindSend');
+      const resend = document.getElementById('btnBindResend');
+      btn.disabled = true;
+      if (resend) resend.disabled = true;
+      const step = ch === 'email' ? 'bind_email' : 'bind_phone';
+      const body = provisionBodyFromAcc(acc, {
+        step,
+        bind_contact: ch,
+        phone: ch === 'phone' ? phone : (acc.phone || ''),
+        email: ch === 'email' ? email : (acc.email || ''),
+      });
+      bindLogLine('Đang gửi OTP (' + ch + ')…');
+      try {
+        const { data } = await axios.post(API_ROOT + '/accounts/provision', body, { timeout: 600000 });
+        if (data.need_otp) {
+          bindLogLine('✓ Đã gửi OTP — nhập mã rồi bấm Xác nhận OTP');
+          document.getElementById('bindOtpWrap').style.display = '';
+          document.getElementById('btnBindVerify').style.display = '';
+          document.getElementById('btnBindSend').style.display = 'none';
+          document.getElementById('bindOtp').focus();
+          return;
+        }
+        if (data.ok) {
+          bindLogLine('✓ ' + ((data.steps && data.steps[0] && data.steps[0].msg) || data.msg || 'OK'));
+          await afterBindSuccess(acc);
+          return;
+        }
+        bindLogLine('✗ ' + ((data.steps && data.steps[0] && data.steps[0].msg) || data.detail || data.error || 'fail'));
+      } catch (e) {
+        const d = e.response?.data;
+        bindLogLine('✗ ' + ((d && (d.detail || d.error)) || e.message));
+      } finally {
+        btn.disabled = false;
+        if (resend) resend.disabled = false;
+      }
+    }
+
+    async function resendBindOtp() {
+      await sendBindOtp();
+    }
+
+    async function verifyBindOtp() {
+      if (!bindUsername) return;
+      const acc = accounts.find((a) => a.username === bindUsername);
+      if (!acc) return;
+      const otp = document.getElementById('bindOtp').value.trim();
+      if (!otp) {
+        alert('Nhập OTP');
+        return;
+      }
+      const ch = selectedBindChannel();
+      const phone = document.getElementById('bindPhone').value.trim();
+      const email = document.getElementById('bindEmail').value.trim();
+      const btn = document.getElementById('btnBindVerify');
+      btn.disabled = true;
+      bindLogLine('Đang xác nhận OTP…');
+      try {
+        const body = provisionBodyFromAcc(acc, {
+          step: ch === 'email' ? 'bind_email' : 'bind_phone',
+          bind_contact: ch,
+          phone: ch === 'phone' ? phone : (acc.phone || ''),
+          email: ch === 'email' ? email : (acc.email || ''),
+          otp,
+        });
+        const { data } = await axios.post(API_ROOT + '/accounts/provision', body, { timeout: 600000 });
+        if (data.ok && !data.need_otp) {
+          bindLogLine('✓ Liên kết OK — STT ' + (data.provision_step != null ? data.provision_step : '?') + '/5');
+          await afterBindSuccess(acc);
+          return;
+        }
+        bindLogLine('✗ ' + ((data.steps && data.steps[0] && data.steps[0].msg) || data.detail || data.error || 'OTP fail'));
+      } catch (e) {
+        const d = e.response?.data;
+        bindLogLine('✗ ' + ((d && (d.detail || d.error)) || e.message));
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function afterBindSuccess(acc) {
+      // Sau liên kết contact: nếu có STK thì chạy bind_bank
+      if (acc.account_number) {
+        bindLogLine('Đang liên kết ngân hàng…');
+        try {
+          const body = provisionBodyFromAcc(acc, { step: 'bind_bank' });
+          const { data } = await axios.post(API_ROOT + '/accounts/provision', body, { timeout: 600000 });
+          if (data.ok) {
+            bindLogLine('✓ Bank OK — STT ' + (data.provision_step != null ? data.provision_step : 5) + '/5');
+          } else {
+            bindLogLine('✗ Bank: ' + ((data.steps && data.steps[0] && data.steps[0].msg) || data.detail || data.error || ''));
+          }
+        } catch (e) {
+          const d = e.response?.data;
+          bindLogLine('✗ Bank: ' + ((d && (d.detail || d.error)) || e.message));
+        }
+      }
+      closeBindModal();
+      await loadAccounts();
+      setMsg('Liên kết xong: ' + (acc.username || ''));
+    }
+
+    async function doContinueProvision(username, btnEl) {
+      const acc = accounts.find((a) => a.username === username);
+      if (!acc) return;
+      const step = Math.max(0, Math.min(5, Number(acc.provision_step) || 0));
+      if (step >= 5) {
+        setMsg(username + ' đã đủ 5/5');
+        return;
+      }
+      if (!acc.proxy) {
+        alert('Acc chưa có proxy');
+        return;
+      }
+      // Bước kế là liên kết contact → mở modal
+      if (step === 3) {
+        openBindModal(username, true);
+        return;
+      }
+      if (btnEl) btnEl.disabled = true;
+      setMsg('Làm tiếp ' + username + ' từ bước ' + (step + 1) + '…');
+      try {
+        const body = provisionBodyFromAcc(acc, { step: 'continue' });
+        const { data } = await axios.post(API_ROOT + '/accounts/provision', body, { timeout: 600000 });
+        if (data.need_bind_choice) {
+          openBindModal(username, true);
+          setMsg(username + ': cần chọn SĐT/Gmail');
+          return;
+        }
+        if (data.need_otp) {
+          openBindModal(username, true);
+          setMsg(username + ': cần OTP — mở form Liên kết');
+          return;
+        }
+        if (data.ok) {
+          setMsg(
+            'Làm tiếp OK — ' + username + ' · STT ' +
+            (data.provision_step != null ? data.provision_step : '?') + '/5 · ' +
+            (data.msg || (data.steps && data.steps[0] && data.steps[0].msg) || '')
+          );
+        } else {
+          const err = (data.steps && data.steps[0] && data.steps[0].msg) || data.detail || data.error || 'fail';
+          setMsg('Làm tiếp thất bại: ' + err, true);
+          alert('❌ ' + err);
+        }
+        await loadAccounts();
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error)) || e.message;
+        setMsg('Làm tiếp lỗi: ' + err, true);
+        alert('❌ ' + err);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    function fillEditStatusOptions(selected) {
+      const sel = document.getElementById('edit_status');
+      const cur = String(selected || '');
+      const opts = [...ACCOUNT_STATUSES];
+      if (cur && !opts.includes(cur)) opts.push(cur);
+      sel.innerHTML = opts.map((o) =>
+        `<option value="${esc(o)}"${o === cur ? ' selected' : ''}>${esc(o)}</option>`
+      ).join('');
+    }
+
+    function closeEditModal() {
+      const overlay = document.getElementById('editModalOverlay');
+      overlay.classList.remove('open');
+      overlay.setAttribute('aria-hidden', 'true');
+    }
+
+    function openEditModal(username) {
+      const acc = accounts.find((a) => a.username === username);
+      if (!acc) {
+        setMsg('Không tìm thấy acc: ' + username, true);
+        return;
+      }
+      document.getElementById('edit_username').value = String(acc.username || '');
+      document.getElementById('edit_password').value = String(acc.password || '');
+      document.getElementById('edit_fund_password').value = String(acc.fund_password || '');
+      document.getElementById('edit_phone').value = String(acc.phone || '');
+      document.getElementById('edit_email').value = String(acc.email || '');
+      document.getElementById('edit_account_holder').value = String(acc.account_holder || '');
+      const bankSel = document.getElementById('edit_bank_code');
+      const bank = String(acc.bank_code || '').trim().toUpperCase();
+      if (bank && ![...bankSel.options].some((o) => o.value === bank)) {
+        const opt = document.createElement('option');
+        opt.value = bank;
+        opt.textContent = bank;
+        bankSel.appendChild(opt);
+      }
+      bankSel.value = bank;
+      document.getElementById('edit_account_number').value = String(acc.account_number || '');
+      document.getElementById('edit_proxy').value = String(acc.proxy || '');
+      document.getElementById('edit_device').value = String(acc.device || '');
+      document.getElementById('edit_balance').value = String(Number(acc.balance) || 0);
+      document.getElementById('edit_bet_day_total').value = String(Number(acc.bet_day_total) || 0);
+      document.getElementById('edit_provision_step').value = String(Number(acc.provision_step) || 0);
+      fillEditStatusOptions(acc.status);
+      document.getElementById('editModalTitle').textContent = 'Sửa — ' + username;
+      const overlay = document.getElementById('editModalOverlay');
+      overlay.classList.add('open');
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+
+    async function saveEditAccount(ev) {
+      ev.preventDefault();
+      const username = String(document.getElementById('edit_username').value || '').trim();
+      if (!username) return;
+      const btn = document.getElementById('btnSaveEdit');
+      btn.disabled = true;
+      const payload = {
+        password: document.getElementById('edit_password').value,
+        fund_password: document.getElementById('edit_fund_password').value,
+        phone: document.getElementById('edit_phone').value,
+        email: document.getElementById('edit_email').value,
+        account_holder: document.getElementById('edit_account_holder').value,
+        bank_code: document.getElementById('edit_bank_code').value,
+        account_number: document.getElementById('edit_account_number').value,
+        proxy: document.getElementById('edit_proxy').value,
+        device: document.getElementById('edit_device').value,
+        balance: Number(document.getElementById('edit_balance').value) || 0,
+        bet_day_total: Number(document.getElementById('edit_bet_day_total').value) || 0,
+        provision_step: Number(document.getElementById('edit_provision_step').value) || 0,
+        status: document.getElementById('edit_status').value,
+      };
+      setMsg('Đang lưu ' + username + '…');
+      try {
+        await axios.put(API + '/' + encodeURIComponent(username), payload);
+        closeEditModal();
+        await loadAccounts();
+        setMsg('Đã sửa tài khoản: ' + username);
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error)) || e.message;
+        setMsg('Sửa lỗi: ' + err, true);
+        alert('❌ Sửa thất bại: ' + err);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function doDeleteAccount(username, btnEl) {
+      if (!username) return;
+      if (!confirm('Xoá tài khoản "' + username + '" khỏi yylive.db?\nThao tác không hoàn tác.')) {
+        return;
+      }
+      if (btnEl) btnEl.disabled = true;
+      setMsg('Đang xoá ' + username + '…');
+      try {
+        const { data } = await axios.delete(API + '/' + encodeURIComponent(username));
+        if (data && data.ok) {
+          accounts = accounts.filter((a) => a.username !== username);
+          render();
+          setMsg('Đã xoá tài khoản: ' + username);
+        } else {
+          const err = (data && (data.detail || data.error)) || 'unknown';
+          setMsg('Xoá thất bại: ' + err, true);
+          alert('❌ Xoá thất bại: ' + err);
+        }
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error)) || e.message;
+        setMsg('Xoá lỗi: ' + err, true);
+        alert('❌ Xoá lỗi: ' + err);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    async function doCheckBalance(username, btnEl) {
+      if (!username) return;
+      if (btnEl) btnEl.disabled = true;
+      setMsg('Đang check số dư ' + username + '…');
+      try {
+        const { data } = await axios.post(
+          API_ROOT + '/accounts/' + encodeURIComponent(username) + '/check-balance',
+          {},
+          { timeout: 120000 }
+        );
+        if (data && data.ok) {
+          const vnd = Number(data.balance_vnd != null ? data.balance_vnd : data.balance) || 0;
+          setMsg(
+            'Số dư ' + username + ': ' + vnd.toLocaleString('vi-VN') + ' VND'
+            + (data.status ? ' · ' + data.status : '')
+          );
+        } else {
+          const err = (data && (data.detail || data.error || data.msg)) || 'unknown';
+          setMsg('Check số dư thất bại: ' + err, true);
+          alert('❌ Check số dư thất bại: ' + err);
+        }
+        await loadAccounts();
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error || d.msg)) || e.message;
+        setMsg('Check số dư lỗi: ' + err, true);
+        alert('❌ Check số dư lỗi: ' + err);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    function promptAmount(label, defaultVal) {
+      const raw = prompt(label, defaultVal || '100000');
+      if (raw === null) return null;
+      const n = parseInt(String(raw).replace(/\D/g, ''), 10);
+      if (!n || n <= 0) {
+        alert('Số tiền không hợp lệ');
+        return null;
+      }
+      return n;
+    }
+
+    function depositQrSrc(data) {
+      const qrData = data.data || {};
+      let b64 = String(data.qr_base64 || qrData.qr_base64 || qrData.qrBase64 || '').trim();
+      if (b64) {
+        if (b64.startsWith('data:image')) return b64;
+        const i = b64.indexOf('base64,');
+        if (i >= 0) b64 = b64.slice(i + 7);
+        return 'data:image/png;base64,' + b64;
+      }
+      const url = String(data.qr_link || qrData.qr_link || qrData.qrLink || '').trim();
+      return url || '';
+    }
+
+    function showDepositQRModal(data) {
+      const qrData = Object.assign({}, data.data || {}, {
+        orderId: data.order_id || (data.data && data.data.orderId),
+        pay_url: data.pay_url || (data.data && data.data.pay_url),
+      });
+      const prev = document.getElementById('qrModalOverlay');
+      if (prev) prev.remove();
+
+      const overlay = document.createElement('div');
+      overlay.id = 'qrModalOverlay';
+      const box = document.createElement('div');
+      box.className = 'qr-modal-box';
+
+      const h2 = document.createElement('h2');
+      h2.style.marginTop = '0';
+      h2.style.color = '#2ecc71';
+      h2.textContent = '✅ ' + (data.message || 'Tạo lệnh nạp tiền thành công');
+      box.appendChild(h2);
+
+      const info = document.createElement('div');
+      info.className = 'qr-info';
+      const orderLabel = qrData.orderId || qrData.order_id || '';
+      info.innerHTML =
+        (orderLabel ? '<p><strong>📋 Lệnh #:</strong> ' + esc(orderLabel) + '</p>' : '') +
+        '<p><strong>🎮 User:</strong> ' + esc(qrData.username || '—') + '</p>' +
+        '<p><strong>👤 Tên TK:</strong> ' + esc(qrData.name || qrData.accountHolder || '—') + '</p>' +
+        '<p><strong>🏦 Số TK:</strong> ' + esc(qrData.receiver || qrData.accountNumber || '—') + '</p>' +
+        '<p><strong>🏛 Ngân hàng:</strong> ' + esc(qrData.bank || qrData.type || '—') + '</p>' +
+        '<p><strong>💰 Số tiền:</strong> ' + Number(qrData.amount || 0).toLocaleString('vi-VN') + ' đ</p>' +
+        '<p><strong>📝 Nội dung:</strong> <span style="color:#e74c3c;font-weight:bold">' +
+        esc(qrData.msg || qrData.transferContent || '—') + '</span></p>';
+      box.appendChild(info);
+
+      if (data.pay_url || qrData.pay_url) {
+        const lp = document.createElement('p');
+        const href = data.pay_url || qrData.pay_url;
+        lp.innerHTML =
+          '<strong>🔗 Link:</strong> <a href="' + esc(href) + '" target="_blank" rel="noopener">Mở trang thanh toán</a>';
+        info.appendChild(lp);
+      }
+
+      const imgWrap = document.createElement('div');
+      imgWrap.style.margin = '16px 0';
+      const qrSrc = depositQrSrc(data);
+      if (qrSrc) {
+        const img = document.createElement('img');
+        img.className = 'qr-img';
+        img.alt = 'QR Code';
+        img.src = qrSrc;
+        img.onerror = function () {
+          img.remove();
+          const err = document.createElement('div');
+          err.style.cssText = 'padding:24px;background:#f8d7da;color:#721c24;border-radius:8px';
+          err.textContent = '❌ Không tải được ảnh QR — dùng thông tin CK bên trên';
+          imgWrap.appendChild(err);
+        };
+        imgWrap.appendChild(img);
+      } else {
+        const err = document.createElement('div');
+        err.style.cssText = 'padding:16px;background:#fff3cd;color:#856404;border-radius:8px;font-size:13px';
+        err.textContent = 'Không có ảnh QR — chuyển khoản đúng STK / nội dung ở trên';
+        imgWrap.appendChild(err);
+      }
+      box.appendChild(imgWrap);
+
+      const hint = document.createElement('p');
+      hint.style.cssText = 'color:#7f8c8d;font-size:13px';
+      hint.textContent = 'Quét mã QR hoặc chuyển khoản đúng nội dung';
+      box.appendChild(hint);
+
+      const actions = document.createElement('div');
+      actions.className = 'qr-modal-actions';
+
+      const orderId =
+        data.local_order_id ||
+        data.order_id ||
+        qrData.local_order_id ||
+        qrData.orderId ||
+        qrData.order_id ||
+        '';
+      const username = String(qrData.username || data.username || '').trim();
+      const alreadySent = Boolean(
+        data.sent_third_party ||
+        data.third_party_tx_id ||
+        qrData.third_party_tx_id
+      );
+
+      const closeModal = () => overlay.remove();
+
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'btn-send-3rd' + (alreadySent ? ' sent' : '');
+      sendBtn.textContent = alreadySent ? 'Đã gửi bên thứ 3' : 'Gửi bên thứ 3';
+      sendBtn.disabled = alreadySent || !orderId || !username;
+      if (!orderId || !username) {
+        sendBtn.title = 'Thiếu order_id / username — không gửi được';
+      }
+      sendBtn.onclick = async () => {
+        if (!orderId || !username) return;
+        sendBtn.disabled = true;
+        sendBtn.textContent = 'Đang gửi…';
+        try {
+          const { data: out } = await axios.post(
+            API_ROOT + '/deposit/send-third-party',
+            { username, order_id: orderId },
+            { timeout: 120000 }
+          );
+          if (!out || !out.ok) {
+            throw new Error((out && (out.detail || out.error || out.msg)) || 'send failed');
+          }
+          closeModal();
+        } catch (e) {
+          sendBtn.disabled = false;
+          sendBtn.textContent = 'Gửi bên thứ 3';
+        }
+      };
+      actions.appendChild(sendBtn);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn-close-modal';
+      closeBtn.textContent = 'Đóng';
+      actions.appendChild(closeBtn);
+      box.appendChild(actions);
+
+      closeBtn.onclick = closeModal;
+      overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+    }
+
+    async function doDeposit(username, btnEl) {
+      const amount = promptAmount('Nạp ' + username + ' — số tiền (VND):', '100000');
+      if (amount === null) return;
+      if (btnEl) btnEl.disabled = true;
+      setMsg('Đang nạp ' + username + ' ' + amount.toLocaleString('vi-VN') + ' VND…');
+      try {
+        const { data } = await axios.post(
+          API_ROOT + '/deposit',
+          { username, amount, wait: true },
+          { timeout: 300000 }
+        );
+        if (data && data.ok) {
+          showDepositQRModal(data);
+          setMsg('Nạp OK — ' + username + ' · order ' + ((data.data && data.data.orderId) || data.order_id || '—'));
+        } else {
+          setMsg('Nạp thất bại: ' + ((data && (data.detail || data.error || data.message)) || 'unknown'), true);
+          alert('❌ Nạp thất bại: ' + ((data && (data.detail || data.error || data.message)) || 'unknown'));
+        }
+        await loadAccounts();
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error || d.message)) || e.message;
+        setMsg('Nạp lỗi: ' + err, true);
+        alert('❌ Nạp lỗi: ' + err);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    async function doWithdraw(username, btnEl) {
+      const amount = promptAmount('Rút ' + username + ' — số tiền (VND):', '100000');
+      if (amount === null) return;
+      if (btnEl) btnEl.disabled = true;
+      setMsg('Đang rút ' + username + ' ' + amount.toLocaleString('vi-VN') + ' VND…');
+      try {
+        const { data } = await axios.post(
+          API_ROOT + '/withdraw',
+          { username, amount, wait: true },
+          { timeout: 300000 }
+        );
+        if (data && data.ok) {
+          setMsg('Rút OK — ' + username + ' · ' + (data.msg || ''));
+          alert('✅ ' + (data.msg || ('Đã gửi yêu cầu rút cho ' + username)));
+        } else {
+          const err = (data && (data.detail || data.error || data.msg)) || 'unknown';
+          setMsg('Rút thất bại: ' + err, true);
+          alert('❌ Rút thất bại: ' + err);
+        }
+        await loadAccounts();
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error || d.msg)) || e.message;
+        setMsg('Rút lỗi: ' + err, true);
+        alert('❌ Rút lỗi: ' + err);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    }
+
+    function bindStatusSelects() {
+      document.querySelectorAll('#tbody tr').forEach((tr) => {
+        const username = tr.dataset.username;
+        const sel = tr.querySelector('select.status-select[data-field="status"]');
+        if (!sel || !username) return;
+        sel.addEventListener('change', async () => {
+          const val = sel.value;
+          sel.classList.add('saving');
+          applyStatusSelectStyle(sel);
+          try {
+            await axios.put(API + '/' + encodeURIComponent(username), { status: val });
+            sel.classList.remove('saving', 'error');
+            sel.classList.add('saved');
+            setTimeout(() => sel.classList.remove('saved'), 800);
+            const idx = accounts.findIndex((a) => a.username === username);
+            if (idx >= 0) accounts[idx] = { ...accounts[idx], status: val };
+            accounts = sortAccounts(accounts);
+            render();
+            setMsg('Đã cập nhật status: ' + username + ' → ' + val);
+          } catch (e) {
+            sel.classList.add('error');
+            const d = e.response?.data;
+            setMsg('Lỗi status: ' + ((d && (d.detail || d.error)) || e.message), true);
+          } finally {
+            sel.classList.remove('saving');
+          }
+        });
+      });
+    }
+
+    // ================= REALTIME (tự động làm mới — giống XOSO66) =================
+    let rtTimer = null;
+    const RT_AUTO_KEY = 'yylive_qlt_rt_auto';
+    const RT_SEC_KEY = 'yylive_qlt_rt_sec';
+    const RT_SEC_DEFAULT = 10;
+
+    function rtGetSec() {
+      const el = document.getElementById('rtInterval');
+      let sec = parseInt(el && el.value, 10);
+      if (!Number.isFinite(sec) || sec < 2) sec = RT_SEC_DEFAULT;
+      return sec;
+    }
+
+    /** Bỏ qua nhịp khi đang sửa inline, mở modal, hoặc đang refresh. */
+    function rtShouldSkip() {
+      const ae = document.activeElement;
+      if (ae && ae.classList) {
+        if (
+          ae.classList.contains('inline-input')
+          || ae.classList.contains('status-select')
+          || ae.classList.contains('acc-search-user')
+        ) return true;
+      }
+      const edit = document.getElementById('editModalOverlay');
+      const bind = document.getElementById('bindModalOverlay');
+      if (edit && edit.classList.contains('open')) return true;
+      if (bind && bind.classList.contains('open')) return true;
+      if (document.getElementById('qrModalOverlay')) return true;
+      const btn = document.getElementById('btnRefresh');
+      if (btn && btn.disabled) return true;
+      return false;
+    }
+
+    function rtMarkUpdated() {
+      const el = document.getElementById('rtStatus');
+      if (!el) return;
+      const autoEl = document.getElementById('rtAuto');
+      const auto = autoEl && autoEl.checked;
+      const t = new Date().toLocaleTimeString('vi-VN');
+      el.textContent = auto
+        ? `🟢 Tự động mỗi ${rtGetSec()}s · cập nhật ${t}`
+        : `⚪ Đã tắt · cập nhật ${t}`;
+    }
+
+    function rtTick() {
+      if (rtShouldSkip()) return;
+      refreshAccounts({ silent: true });
+    }
+
+    function rtSetup() {
+      if (rtTimer) { clearInterval(rtTimer); rtTimer = null; }
+      const autoEl = document.getElementById('rtAuto');
+      const auto = !!(autoEl && autoEl.checked);
+      const sec = rtGetSec();
+      try {
+        localStorage.setItem(RT_AUTO_KEY, auto ? '1' : '0');
+        localStorage.setItem(RT_SEC_KEY, String(sec));
+      } catch (_e) {}
+      const el = document.getElementById('rtStatus');
+      if (auto) {
+        rtTimer = setInterval(rtTick, sec * 1000);
+        if (el) el.textContent = `🟢 Tự động mỗi ${sec}s`;
+      } else if (el) {
+        el.textContent = '⚪ Đã tắt tự động';
+      }
+    }
+
+    function rtRestoreSettings() {
+      let auto = true;
+      let sec = RT_SEC_DEFAULT;
+      try {
+        const a = localStorage.getItem(RT_AUTO_KEY);
+        if (a !== null) auto = a === '1';
+        const s = parseInt(localStorage.getItem(RT_SEC_KEY), 10);
+        if (Number.isFinite(s) && s >= 2) sec = s;
+      } catch (_e) {}
+      const elAuto = document.getElementById('rtAuto');
+      const elSec = document.getElementById('rtInterval');
+      if (elAuto) elAuto.checked = auto;
+      if (elSec) elSec.value = String(sec);
+    }
+
+    async function refreshAccounts(opts) {
+      const scrollY = window.scrollY;
+      await loadAccounts(opts);
+      window.scrollTo({ top: scrollY });
+      rtMarkUpdated();
+    }
+
+    /** Giống yylive_daily_profits.html — Lợi Nhuận Ngày = profit hôm nay − hôm qua. */
+    async function loadProfitDayFromApi() {
+      try {
+        const { data } = await axios.get(API_ROOT + '/daily-profits?limit=30', { timeout: 20000 });
+        const rows = Array.isArray(data?.data) ? data.data : [];
+        if (!rows.length) {
+          profitDayFromApi = 0;
+          return;
+        }
+        const sortedAsc = [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const latest = rows[0]; // API trả DESC
+        const todayIdx = sortedAsc.findIndex((item) => item.date === latest.date);
+        const todayProfit = Math.trunc(Number(latest.profit) || 0);
+        if (todayIdx > 0) {
+          const prevProfit = Math.trunc(Number(sortedAsc[todayIdx - 1].profit) || 0);
+          profitDayFromApi = todayProfit - prevProfit;
+        } else {
+          profitDayFromApi = todayProfit;
+        }
+      } catch (_) {
+        profitDayFromApi = null;
+      }
+    }
+
+    async function loadAccounts(opts) {
+      const silent = !!(opts && opts.silent);
+      const btn = document.getElementById('btnRefresh');
+      if (btn) btn.disabled = true;
+      if (!silent) setMsg('');
+      try {
+        const [{ data }] = await Promise.all([
+          axios.get(API + '?secrets=true', { timeout: 20000 }),
+          loadProfitDayFromApi(),
+        ]);
+        accounts = sortAccounts(Array.isArray(data) ? data : []);
+        if (opts && opts.resetPage) accPage = 1;
+        else clampAccPage();
+        render();
+        if (!silent) setMsg('Đã tải ' + accounts.length + ' tài khoản');
+      } catch (e) {
+        const d = e.response?.data;
+        const err = (d && (d.detail || d.error)) || e.message;
+        document.getElementById('tbody').innerHTML =
+          '<tr><td colspan="15" class="empty">Lỗi tải danh sách</td></tr>';
+        setMsg('Lỗi: ' + err, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    document.getElementById('editForm').addEventListener('submit', saveEditAccount);
+    document.getElementById('btnCancelEdit').addEventListener('click', closeEditModal);
+    document.getElementById('editModalOverlay').addEventListener('click', (e) => {
+      if (e.target.id === 'editModalOverlay') closeEditModal();
+    });
+    document.getElementById('bindModalOverlay').addEventListener('click', (e) => {
+      if (e.target.id === 'bindModalOverlay') closeBindModal();
+    });
+
+    document.getElementById('btnRefresh').addEventListener('click', () => refreshAccounts({ resetPage: true }));
+    document.addEventListener('click', (ev) => {
+      const pageBtn = ev.target.closest('[data-acc-page]');
+      if (!pageBtn || pageBtn.disabled) return;
+      goAccPage(pageBtn.dataset.accPage);
+    });
+    document.querySelectorAll('.acc-search-user').forEach((el) => {
+      el.addEventListener('input', () => {
+        clearTimeout(el._accSearchDeb);
+        el._accSearchDeb = setTimeout(() => applyAccUsernameFilter(el.value), 250);
+      });
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+          el.value = '';
+          applyAccUsernameFilter('');
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          clearTimeout(el._accSearchDeb);
+          applyAccUsernameFilter(el.value);
+        }
+      });
+    });
+    rtRestoreSettings();
+    loadAccounts().then(() => {
+      rtMarkUpdated();
+      rtSetup();
+    });
+  </script>
+</body>
+</html>
