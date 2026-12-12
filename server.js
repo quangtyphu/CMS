@@ -16,6 +16,7 @@ const {
   allgameNormalizePortalId,
 } = require('./lib/allgame_api');
 const { dbRun: xoso66DbRun } = require('./lib/xoso66_db');
+const { dbRun: yyliveDbRun, bootstrap: yyliveBootstrap } = require('./lib/yylive_db');
 const utc = require('dayjs/plugin/utc');
 const timezone = require('dayjs/plugin/timezone');
 
@@ -316,6 +317,36 @@ const db = new sqlite3.Database('./game_data.db', (err) => {
 });
 db.serialize();
 
+// ------------------- Tối ưu concurrency + hiệu năng cho game_data.db -------------------
+// game_data.db bị cả server Node (db.serialize toàn cục) lẫn nhiều tiến trình Python
+// ghi trực tiếp. WAL cho phép đọc không chặn ghi; busy_timeout để chờ thay vì lỗi SQLITE_BUSY;
+// synchronous=NORMAL an toàn khi dùng WAL và nhanh hơn FULL rất nhiều.
+db.run('PRAGMA busy_timeout=5000');
+db.run("PRAGMA journal_mode=WAL", (e, _r) => {
+  if (e) console.error('[PERF] journal_mode=WAL:', e.message);
+});
+db.run('PRAGMA synchronous=NORMAL');
+
+// Index cho các bảng lớn trước đây KHÔNG có index (idempotent, không mất dữ liệu).
+// Khắc phục full-scan ở các endpoint nóng: lưu/đọc transaction_details, deposit_orders, gift_box_claims.
+// Dedupe transactionId trùng (giữ dòng id nhỏ nhất) rồi tạo UNIQUE index để endpoint
+// lưu giao dịch dùng được INSERT ... ON CONFLICT(transactionId) DO NOTHING (bỏ bước SELECT dò trùng).
+db.run('DELETE FROM transaction_details WHERE id NOT IN (SELECT MIN(id) FROM transaction_details GROUP BY transactionId)');
+db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_transactionId_uniq ON transaction_details(transactionId)');
+db.run('CREATE INDEX IF NOT EXISTS idx_txn_user_type_time ON transaction_details(username, hinhThuc, time)');
+db.run('CREATE INDEX IF NOT EXISTS idx_txn_time ON transaction_details(time)');
+// Covering index cho GROUP BY username (SUM amount theo hinhThuc/status) — không phải quay lại bảng.
+db.run('CREATE INDEX IF NOT EXISTS idx_txn_user_type_status_amt ON transaction_details(username, hinhThuc, status, amount)');
+db.run('CREATE INDEX IF NOT EXISTS idx_txn_dbtime ON transaction_details(db_time DESC, time DESC)');
+db.run('ANALYZE transaction_details');
+db.run('CREATE INDEX IF NOT EXISTS idx_deposit_status ON deposit_orders(status)');
+db.run('CREATE INDEX IF NOT EXISTS idx_deposit_username ON deposit_orders(username)');
+db.run('CREATE INDEX IF NOT EXISTS idx_deposit_transferContent ON deposit_orders(transferContent)');
+db.run('CREATE INDEX IF NOT EXISTS idx_gift_username ON gift_box_claims(username)');
+db.run('CREATE INDEX IF NOT EXISTS idx_gift_type ON gift_box_claims(gift_type)', () => {
+  console.log('✅ [PERF] Đã áp dụng WAL + busy_timeout + index cho game_data.db');
+});
+
 // ------------------- C168 accounts DB (game_data/c168.db) -------------------
 const C168_DATA_DIR = path.join(__dirname, 'game_data');
 const C168_DB_PATH = path.join(C168_DATA_DIR, 'c168.db');
@@ -331,6 +362,7 @@ const c168Db = new sqlite3.Database(C168_DB_PATH, (err) => {
 });
 
 c168Db.serialize(() => {
+  c168Db.run('PRAGMA busy_timeout=5000');
   c168Db.run(`
     CREATE TABLE IF NOT EXISTS c168_accounts (
       username TEXT PRIMARY KEY COLLATE NOCASE,
@@ -2135,11 +2167,16 @@ function gameDbRun(sql, params = []) {
   });
 }
 
-/** Gán device cho acc LC79 + xoso66 theo username (fallback khi device DB lệch profile Chrome). */
+async function yyliveAccountsRun(sql, params) {
+  await yyliveBootstrap();
+  return yyliveDbRun(sql, params);
+}
+
+/** Gán device cho acc LC79 + xoso66 + YYLIVE theo username (fallback khi device DB lệch profile Chrome). */
 async function syncDeviceToUsername(username, device) {
   const u = String(username || '').trim();
   const dev = String(device || '').trim();
-  if (!u || !dev) return { lc79: 0, xoso66: 0 };
+  if (!u || !dev) return { lc79: 0, xoso66: 0, yylive: 0 };
   const lc79Acc = await gameDbRun(
     `UPDATE accounts SET device = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
     [dev, u]
@@ -2157,17 +2194,27 @@ async function syncDeviceToUsername(username, device) {
   } catch (e) {
     console.warn('⚠️ sync device username xoso66:', e.message);
   }
+  let yylive = { changes: 0 };
+  try {
+    yylive = await yyliveAccountsRun(
+      `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
+      [dev, new Date().toISOString(), u]
+    );
+  } catch (e) {
+    console.warn('⚠️ sync device username yylive:', e.message);
+  }
   return {
     lc79: (lc79Acc.changes || 0) + (lc79Prof.changes || 0),
     xoso66: xoso66.changes || 0,
+    yylive: yylive.changes || 0,
   };
 }
 
-/** Đổi tên device → LC79 + xoso66 (theo device cũ và/hoặc username profile Chrome). */
+/** Đổi tên device → LC79 + xoso66 + YYLIVE (theo device cũ và/hoặc username profile Chrome). */
 async function syncDeviceRename(oldDevice, newDevice, username, opts = {}) {
   const oldKey = String(oldDevice || '').trim().toLowerCase();
   const newVal = String(newDevice || '').trim();
-  const out = { lc79: 0, xoso66: 0 };
+  const out = { lc79: 0, xoso66: 0, yylive: 0 };
   if (oldKey && newVal && oldKey !== newVal.toLowerCase()) {
     const lc79Acc = await gameDbRun(
       `UPDATE accounts SET device = ? WHERE LOWER(TRIM(device)) = ?`,
@@ -2187,6 +2234,15 @@ async function syncDeviceRename(oldDevice, newDevice, username, opts = {}) {
     } catch (e) {
       console.warn('⚠️ sync device rename xoso66:', e.message);
     }
+    try {
+      const yy = await yyliveAccountsRun(
+        `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
+        [newVal, new Date().toISOString(), oldKey]
+      );
+      out.yylive = yy.changes || 0;
+    } catch (e) {
+      console.warn('⚠️ sync device rename yylive:', e.message);
+    }
     if (!opts.skipDeviceBalances) {
       try {
         await gameDbRun(
@@ -2197,23 +2253,25 @@ async function syncDeviceRename(oldDevice, newDevice, username, opts = {}) {
         console.warn('⚠️ sync device rename device_balances:', e.message);
       }
     }
-    if (out.lc79 || out.xoso66) {
+    if (out.lc79 || out.xoso66 || out.yylive) {
       console.log(
-        `✅ Đổi tên device "${oldDevice}" → "${newVal}": LC79=${out.lc79}, xoso66=${out.xoso66}`
+        `✅ Đổi tên device "${oldDevice}" → "${newVal}": LC79=${out.lc79}, xoso66=${out.xoso66}, yylive=${out.yylive}`
       );
     }
   }
   const byUser = await syncDeviceToUsername(username, newVal);
   out.lc79 += byUser.lc79;
   out.xoso66 += byUser.xoso66;
+  out.yylive += byUser.yylive;
   return out;
 }
 
-/** Đồng bộ proxy từ Quản Lý Chrome → LC79 (user_profiles) + xoso66 (accounts) theo device */
+/** Đồng bộ proxy từ Quản Lý Chrome → LC79 + xoso66 + YYLIVE theo device */
 async function syncProxyByDevice(device, proxy, username) {
   const devKey = String(device || '').trim().toLowerCase();
-  if (!devKey) return { lc79: 0, xoso66: 0 };
+  if (!devKey) return { lc79: 0, xoso66: 0, yylive: 0 };
   const proxyVal = String(proxy || '').trim();
+  const now = new Date().toISOString();
   // LC79: device hiển thị trên QuanLyLC79 nằm ở accounts.device; proxy ở user_profiles
   const lc79 = await gameDbRun(
     `UPDATE user_profiles SET proxy = ?
@@ -2227,12 +2285,25 @@ async function syncProxyByDevice(device, proxy, username) {
   try {
     xoso66 = await xoso66DbRun(
       `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
-      [proxyVal, new Date().toISOString(), devKey]
+      [proxyVal, now, devKey]
     );
   } catch (e) {
     console.warn('⚠️ sync proxy xoso66:', e.message);
   }
-  let out = { lc79: lc79.changes || 0, xoso66: xoso66.changes || 0 };
+  let yylive = { changes: 0 };
+  try {
+    yylive = await yyliveAccountsRun(
+      `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
+      [proxyVal, now, devKey]
+    );
+  } catch (e) {
+    console.warn('⚠️ sync proxy yylive:', e.message);
+  }
+  let out = {
+    lc79: lc79.changes || 0,
+    xoso66: xoso66.changes || 0,
+    yylive: yylive.changes || 0,
+  };
   const u = String(username || '').trim();
   if (u) {
     try {
@@ -2243,19 +2314,26 @@ async function syncProxyByDevice(device, proxy, username) {
       );
       const x66User = await xoso66DbRun(
         `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-        [proxyVal, new Date().toISOString(), u]
+        [proxyVal, now, u]
       );
-      out = {
-        lc79: out.lc79 + (lc79Acc.changes || 0),
-        xoso66: out.xoso66 + (x66User.changes || 0),
-      };
+      out.lc79 += lc79Acc.changes || 0;
+      out.xoso66 += x66User.changes || 0;
     } catch (e) {
       console.warn('⚠️ sync proxy username xoso66:', e.message);
     }
+    try {
+      const yyUser = await yyliveAccountsRun(
+        `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
+        [proxyVal, now, u]
+      );
+      out.yylive += yyUser.changes || 0;
+    } catch (e) {
+      console.warn('⚠️ sync proxy username yylive:', e.message);
+    }
   }
-  if (out.lc79 || out.xoso66) {
+  if (out.lc79 || out.xoso66 || out.yylive) {
     console.log(
-      `✅ Đồng bộ proxy device "${device}": LC79=${out.lc79}, xoso66=${out.xoso66}`
+      `✅ Đồng bộ proxy device "${device}": LC79=${out.lc79}, xoso66=${out.xoso66}, yylive=${out.yylive}`
     );
   }
   return out;
@@ -2639,10 +2717,13 @@ app.get('/api/transactions/grouped/by-user/today', (req, res) => {
              SUM(CASE WHEN hinhThuc='Nạp tiền' THEN amount ELSE 0 END) AS deposit,
              SUM(CASE WHEN hinhThuc='Rút tiền' AND status='Thành công' THEN amount ELSE 0 END) AS withdraw
       FROM transaction_details
-      WHERE ${TXN_EFFECTIVE_TIME_SQL} BETWEEN datetime(?) AND datetime(?)
+      WHERE db_time BETWEEN ? AND ?
+         OR (db_time IS NULL AND ${TXN_EFFECTIVE_TIME_SQL} BETWEEN datetime(?) AND datetime(?))
+         OR (db_time = '' AND ${TXN_EFFECTIVE_TIME_SQL} BETWEEN datetime(?) AND datetime(?))
       GROUP BY username
     `;
-    db.all(sql, [startOfDayVN, endOfDayVN], (err, rows) => {
+    const range = [startOfDayVN, endOfDayVN];
+    db.all(sql, [...range, ...range, ...range], (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
       const map = {};
       (rows || []).forEach(r => {
@@ -5484,56 +5565,50 @@ app.post('/api/transaction-details', (req, res) => {
     return res.status(400).json({ error: "Thiếu dữ liệu bắt buộc (username, hinhThuc, transactionId, amount)" });
   }
 
-  // 1️⃣ Kiểm tra transactionId đã tồn tại chưa
-  db.get(`SELECT id FROM transaction_details WHERE transactionId = ?`, [transactionId], (err, row) => {
-    if (err) {
-      console.error("❌ Lỗi khi kiểm tra transactionId:", err.message);
-      return res.status(500).json({ error: "Lỗi server" });
-    }
+  // Gộp dò-trùng + insert thành 1 lệnh: UNIQUE index idx_txn_transactionId_uniq cho phép
+  // ON CONFLICT(transactionId) DO NOTHING. this.changes === 0 nghĩa là đã tồn tại (giữ nguyên 409).
+  const sqlInsert = `
+    INSERT INTO transaction_details 
+    (username, nickname, hinhThuc, transactionId, amount, time, db_time, deviceNap, status, reason, content) 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(transactionId) DO NOTHING
+  `;
+  const dbTime = dayjs().tz('Asia/Ho_Chi_Minh').format("YYYY-MM-DD HH:mm:ss");
 
-    if (row) {
-      // 🚫 Nếu đã có thì bỏ qua
-      return res.status(409).json({ error: "Transaction đã tồn tại" });
-    }
-
-    // 2️⃣ Nếu chưa có → Insert mới
-    const sqlInsert = `
-      INSERT INTO transaction_details 
-      (username, nickname, hinhThuc, transactionId, amount, time, db_time, deviceNap, status, reason, content) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `;
-    const dbTime = dayjs().tz('Asia/Ho_Chi_Minh').format("YYYY-MM-DD HH:mm:ss");
-
-    const normalizedStatus = status || "pending";
-    db.run(
-      sqlInsert,
-      [
-        username,
-        nickname || "",
-        hinhThuc,
-        transactionId,
-        amount,
-        normalizeTxnTimeStr(time),
-        dbTime,
-        deviceNap || "",
-        normalizedStatus,
-        reason || "",
-        content || "",
-      ],
-      function (err2) {
+  const normalizedStatus = status || "pending";
+  db.run(
+    sqlInsert,
+    [
+      username,
+      nickname || "",
+      hinhThuc,
+      transactionId,
+      amount,
+      normalizeTxnTimeStr(time),
+      dbTime,
+      deviceNap || "",
+      normalizedStatus,
+      reason || "",
+      content || "",
+    ],
+    function (err2) {
       if (err2) {
         console.error("❌ Lỗi khi lưu transaction_details:", err2.message);
         return res.status(500).json({ error: "Không thể lưu transaction", detail: err2.message });
       }
 
+      // Đã tồn tại (không chèn) → giữ nguyên hành vi cũ: 409
+      if (this.changes === 0) {
+        return res.status(409).json({ error: "Transaction đã tồn tại" });
+      }
+
       console.log(`✅ Đã thêm giao dịch ${hinhThuc} cho user ${username}, amount = ${amount}, txn = ${transactionId}`);
 
-      // 3️⃣ Nếu là Rút tiền và đã Thành công → Cộng tiền vào device
+      // Nếu là Rút tiền và đã Thành công → Cộng tiền vào device
       if (hinhThuc === "Rút tiền" && normalizedStatus === "Thành công") {
         creditDeviceBalance(username, amount);
       }
 
-      // 4️⃣ Trả kết quả sau khi insert
       res.status(201).json({
         success: true,
         id: this.lastID,
@@ -5543,8 +5618,8 @@ app.post('/api/transaction-details', (req, res) => {
         username: username,
         status: normalizedStatus,
       });
-    });
-  });
+    }
+  );
 });
 
 // ------------------- Lấy transaction theo transactionId -------------------
@@ -6554,7 +6629,7 @@ app.post('/api/chrome-profiles', (req, res) => {
         return res.status(500).json({ ok: false, error: err.message });
       }
       const newId = this.lastID;
-      let proxySync = { lc79: 0, xoso66: 0 };
+      let proxySync = { lc79: 0, xoso66: 0, yylive: 0 };
       if (proxy) {
         try {
           proxySync = await syncProxyByDevice(device, proxy, name);
@@ -6655,14 +6730,14 @@ app.put('/api/chrome-profiles/:id', (req, res) => {
               deviceSync = await syncDeviceRename(oldDev, newDev, nextName);
             } catch (syncErr) {
               console.error('❌ sync device (update):', syncErr.message);
-              deviceSync = { lc79: 0, xoso66: 0, error: syncErr.message };
+              deviceSync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
             }
           } else if (newDev) {
             try {
               deviceSync = await syncDeviceToUsername(nextName, newDev);
             } catch (syncErr) {
               console.error('❌ sync device username (update):', syncErr.message);
-              deviceSync = { lc79: 0, xoso66: 0, error: syncErr.message };
+              deviceSync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
             }
           }
         }
@@ -6671,7 +6746,7 @@ app.put('/api/chrome-profiles/:id', (req, res) => {
             proxySync = await syncProxyByDevice(nextDevice, nextProxy, nextName);
           } catch (syncErr) {
             console.error('❌ sync proxy (update):', syncErr.message);
-            proxySync = { lc79: 0, xoso66: 0, error: syncErr.message };
+            proxySync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
           }
         }
         db.get('SELECT * FROM chrome_profiles WHERE id = ?', [id], (gErr, updated) => {
@@ -7135,9 +7210,23 @@ app.get('/', (req, res) => {
 });
 
 // Auto reset bet_totals khi sang ngày/tuần/tháng mới (theo VN) ngay lúc gọi API
+// Nhớ mốc ngày/tuần/tháng VN đã reset lần cuối. updateTotals() luôn gán đúng
+// day_start/week_start/month_start cho từng dòng khi cộng cược, nên refreshBetTotalsAll
+// chỉ cần zero các dòng "cũ" MỘT lần mỗi khi sang mốc mới. Trước đây hàm này ghi 3 UPDATE
+// mỗi lần gọi (nhiều scheduler gọi ~3 lần/phút) kể cả khi không sang mốc → ghi thừa liên tục.
+let _lastBetTotalsRefresh = { day: null, week_start: null, month_start: null };
+
 function refreshBetTotalsAll() {
   return new Promise((resolve, reject) => {
     const { day, week_start, month_start } = getVNDateInfo();
+    // Đã reset cho đúng mốc hiện tại rồi → bỏ qua, không chạm DB.
+    if (
+      _lastBetTotalsRefresh.day === day &&
+      _lastBetTotalsRefresh.week_start === week_start &&
+      _lastBetTotalsRefresh.month_start === month_start
+    ) {
+      return resolve();
+    }
     db.serialize(() => {
       db.run(
         `UPDATE bet_totals 
@@ -7156,7 +7245,11 @@ function refreshBetTotalsAll() {
          SET total_month = 0, month_start = ?, updated_at = datetime('now')
          WHERE month_start IS NULL OR month_start <> ?`,
         [month_start, month_start],
-        function (err) { if (err) return reject(err); resolve(); }
+        function (err) {
+          if (err) return reject(err);
+          _lastBetTotalsRefresh = { day, week_start, month_start };
+          resolve();
+        }
       );
     });
   });

@@ -22,6 +22,7 @@
       text-transform:uppercase; letter-spacing:.3px; color:#fff; border:none; cursor:pointer; min-width:120px; text-align:center;
     }
     .status-Chờ-Rút { background:linear-gradient(135deg,#ffa726,#fb8c00); }
+    .status-Chờ-xử-lý { background:linear-gradient(135deg,#ab47bc,#8e24aa); }
     .status-Đang-xử-lý { background:linear-gradient(135deg,#42a5f5,#1e88e5); }
     .status-Thành-Công { background:linear-gradient(135deg,#66bb6a,#43a047); }
     .status-Thất-Bại { background:linear-gradient(135deg,#ef5350,#e53935); }
@@ -51,7 +52,7 @@
 <body>
 
 <h2>YYLIVE — Quản Lý Lệnh Rút</h2>
-<p class="hint">DB: <code>YYLive/mitm-logs/yylive_withdraw_orders.db</code> · Poll message/list → tự cập nhật <b>Thành Công</b></p>
+<p class="hint">DB: <code>YYLive/mitm-logs/yylive_withdraw_orders.db</code> · Game: <b>1 Chờ xử lý</b> · <b>7 Đang xử lý</b> · <b>2 Thành Công</b>. Hết 100 lần poll không đổi status. Check lại mỗi <code>withdraw.open_check_min</code> phút.</p>
 
 <div class="filter-bar">
   <button class="btn-create" onclick="openCreateModal()">➕ Tạo lệnh rút</button>
@@ -59,6 +60,7 @@
   <select id="filterStatus" onchange="onFilterChange()">
     <option value="">Tất cả</option>
     <option value="Chờ Rút">Chờ Rút</option>
+    <option value="Chờ xử lý">Chờ xử lý</option>
     <option value="Đang xử lý">Đang xử lý</option>
     <option value="Thành Công">Thành Công</option>
     <option value="Thất Bại">Thất Bại</option>
@@ -116,7 +118,7 @@
 
 <script>
 const API = '/yylive-api/api';
-const STATUSES = ['Chờ Rút', 'Đang xử lý', 'Thành Công', 'Thất Bại', 'Huỷ'];
+const STATUSES = ['Chờ Rút', 'Chờ xử lý', 'Đang xử lý', 'Thành Công', 'Thất Bại', 'Huỷ'];
 let currentPage = 1;
 const pageSize = 20;
 let totalItems = 0;

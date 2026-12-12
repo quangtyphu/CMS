@@ -254,7 +254,7 @@ function rtMarkUpdated() {
 }
 
 function rtTick() {
-  if (rtShouldSkip()) return;
+  if (rtShouldSkip() || initInflight) return;
   refreshData();
 }
 
@@ -363,13 +363,27 @@ function accountMatchesQuickFind(row) {
 }
 
 // ================= INIT =================
+let initInflight = null;
+let usersRaw = [];
+
 async function init() {
-  await loadProfiles();
-  await loadDevices();
-  await loadTotalsByUser();      // tổng nạp/rút toàn thời gian (GROUP BY)
-  await loadTodayTotalsByUser(); // nạp/rút ngày theo user (GROUP BY, giờ VN)
-  await loadHistory();           // chỉ để hiển thị bảng lịch sử
-  await loadAccountsWithStats(); // render bảng chính (bây giờ có phân trang)
+  const run = (async () => {
+    const accountsBundle = fetchAccountsBundle().catch((err) => ({ err }));
+    await Promise.all([
+      loadProfiles(),
+      loadDevices(),
+      loadTotalsByUser(),      // tổng nạp/rút toàn thời gian (GROUP BY)
+      loadTodayTotalsByUser(), // nạp/rút ngày theo user (GROUP BY, giờ VN)
+      loadHistory(),           // chỉ để hiển thị bảng lịch sử
+    ]);
+    await loadAccountsWithStats(await accountsBundle); // render bảng chính (có phân trang)
+  })();
+  initInflight = run;
+  try {
+    await run;
+  } finally {
+    if (initInflight === run) initInflight = null;
+  }
 }
 
 // ================= LOAD PROFILES =================
@@ -377,6 +391,7 @@ async function loadProfiles() {
   try {
     const res = await fetch('/api/users');
     const arr = await res.json();
+    usersRaw = Array.isArray(arr) ? arr : [];
     profileMap = {};
     arr.forEach(p=>{
       const uname = normalizeUsername(p.username);
@@ -385,6 +400,7 @@ async function loadProfiles() {
     });
   } catch (e) {
     console.error('Lỗi load profiles:', e);
+    usersRaw = [];
     profileMap = {};
   }
 }
@@ -424,20 +440,40 @@ async function loadTodayTotalsByUser() {
 }
 
 // ================= LOAD ACCOUNTS + attach stats =================
-async function loadAccountsWithStats() {
+/** Gọi song song các API của bảng tài khoản; streaks chạy ngay khi có danh sách accounts. */
+async function fetchAccountsBundle() {
+  const jsonOrNull = (p) => p.then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const accountsP = fetch('/api/accounts').then((r) => r.json());
+  const betRespP = fetch('/api/bet-totals?page=1&limit=10000').then((r) => r.json());
+  const rwRespP = jsonOrNull(fetch('/api/user-reward-periods?page=1&limit=10000'));
+  const nvRespP = jsonOrNull(fetch('/api/vip-x10-params'));
+  const streaksP = accountsP.then((accounts) => {
+    const usernames = Array.from(new Set((accounts || []).map(a => a.username).filter(Boolean)));
+    if (!usernames.length) return { usernames, batch: null };
+    return jsonOrNull(fetch('/streaks/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ usernames })
+    })).then((batch) => ({ usernames, batch }));
+  }).catch(() => ({ usernames: [], batch: null }));
+  const [accounts, betResp, rwResp, nvResp, streaks] =
+    await Promise.all([accountsP, betRespP, rwRespP, nvRespP, streaksP]);
+  return { accounts, betResp, rwResp, nvResp, streaks };
+}
+
+async function loadAccountsWithStats(bundle) {
+  if (bundle === undefined) {
+    const [b] = await Promise.all([
+      fetchAccountsBundle().catch((err) => ({ err })),
+      loadProfiles(),
+    ]);
+    bundle = b;
+  }
   try {
-    const resAcc = await fetch('/api/accounts');
-    const accounts = await resAcc.json();
+    if (!bundle || bundle.err) throw (bundle && bundle.err) || new Error('Không tải được accounts');
+    const { accounts, betResp, rwResp, nvResp, streaks } = bundle;
+    const users = usersRaw;
 
-    const resUsers = await fetch('/api/users');
-    const users = await resUsers.json();
-
-    // const resBets = await fetch('/api/bet-history/stats/lc79/users');
-    // const betStats = await resBets.json();
-    // => bằng đoạn sau để lấy từ bet_totals
-
-    const resBets = await fetch('/api/bet-totals?page=1&limit=10000');
-    const betResp = await resBets.json();
     const betRows = Array.isArray(betResp.data) ? betResp.data : (Array.isArray(betResp) ? betResp : []);
     const betMap = {};
     (betRows || []).forEach(s => {
@@ -454,9 +490,7 @@ async function loadAccountsWithStats() {
 
     let rewardPeriodMap = {};
     try {
-      const resRw = await fetch('/api/user-reward-periods?page=1&limit=10000');
-      if (resRw.ok) {
-        const rwResp = await resRw.json();
+      if (rwResp) {
         const rwRows = Array.isArray(rwResp.data) ? rwResp.data : [];
         rwRows.forEach((row) => {
           const un = normalizeUsername(row.username);
@@ -475,9 +509,7 @@ async function loadAccountsWithStats() {
     /** Nhiệm vụ (user_vip_x10_params): VIP + còn thiếu (mốc − tổng) ÷ 1000 phần nguyên — hiển thị vip/số */
     let nhiemVuMap = {};
     try {
-      const resNv = await fetch('/api/vip-x10-params');
-      if (resNv.ok) {
-        const nvResp = await resNv.json();
+      if (nvResp) {
         const nvRows = Array.isArray(nvResp.data) ? nvResp.data : [];
         nvRows.forEach((row) => {
           const un = normalizeUsername(row.username);
@@ -505,17 +537,11 @@ async function loadAccountsWithStats() {
       };
     });
 
-    // Lấy dữ liệu streaks từ API /streaks/batch cho các account hiện có
+    // Streaks từ /streaks/batch cho các account hiện có
     try {
-      const usernames = Array.from(new Set((accounts || []).map(a => a.username).filter(Boolean)));
-      if (usernames.length > 0) {
-        const r = await fetch('/streaks/batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usernames })
-        });
-        if (r.ok) {
-          const batch = await r.json(); // { username: {best_win_today,...}, ... }
+      const { usernames, batch } = streaks || {};
+      if (usernames && usernames.length > 0) {
+        if (batch) { // { username: {best_win_today,...}, ... }
           usernames.forEach(uname => {
             const s = batch[uname] || {};
             userMap[uname] = userMap[uname] || {};

@@ -94,7 +94,7 @@
   <h1>Quản Lý Chrome</h1>
   <p class="hint">
     Proxy SOCKS5: <code>host:port:user:pass</code>. Mỗi profile = Chrome + proxy riêng.
-    <strong>Khóa chính = tên thiết bị</strong> (bắt buộc, duy nhất). Khi đổi <strong>proxy</strong> hoặc <strong>thiết bị</strong>, hệ thống tự đồng bộ sang acc LC79 và xoso66 (theo device và username profile).
+    <strong>Khóa chính = tên thiết bị</strong> (bắt buộc, duy nhất). Khi đổi <strong>proxy</strong> hoặc <strong>thiết bị</strong>, hệ thống tự đồng bộ sang acc LC79, xoso66 và YYLIVE (theo device và username profile).
     <strong>Username</strong> game có thể để trống lúc tạo và cập nhật sau trên bảng.
     Cột <strong>LC79</strong>: lưu acc vào <code>game_data.db</code> (accounts + user_profiles, có <strong>NickName</strong>).
     Cột <strong>Xoso66</strong>: đăng ký acc (CMS chỉ bật <code>xoso66_api.py</code>, không chạy main.py).
@@ -611,6 +611,7 @@
       const parts = [];
       if (sync.lc79) parts.push(`LC79: ${sync.lc79} acc`);
       if (sync.xoso66) parts.push(`xoso66: ${sync.xoso66} acc`);
+      if (sync.yylive) parts.push(`yylive: ${sync.yylive} acc`);
       if (sync.error) parts.push('lỗi đồng bộ: ' + sync.error);
       return parts.length ? ' — đồng bộ ' + parts.join(', ') : '';
     }
