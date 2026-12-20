@@ -544,10 +544,13 @@
     }
 
     function sortAccounts(rows) {
-      // Trạng thái → cược ngày (cao→thấp) → số dư (cao→thấp) → username
+      // Trạng thái → nạp ngày (cao→thấp) → cược ngày (cao→thấp) → số dư → username
       return [...rows].sort((a, b) => {
         const d = statusSortKey(a.status) - statusSortKey(b.status);
         if (d !== 0) return d;
+        const dep =
+          (Number(b.deposit_day_total) || 0) - (Number(a.deposit_day_total) || 0);
+        if (dep !== 0) return dep;
         const bet =
           (Number(b.bet_day_total) || 0) - (Number(a.bet_day_total) || 0);
         if (bet !== 0) return bet;
@@ -717,12 +720,12 @@
         const stepCls = step >= 5 ? 'done' : (step >= 3 ? 'mid' : 'low');
         const stepLabel = a.provision_step_label || PROV_LABELS[step] || '';
         const contact = String(a.phone || a.email || '—');
-        const contBtn = step < 5
+        // registered/ready vẫn cho Liên kết (re-bind SĐT/bank); Làm tiếp khi step < 5 hoặc registered chưa xong live
+        const needContinue = step < 5 || st === 'registered' || st === 'new';
+        const contBtn = needContinue
           ? `<button type="button" class="btn-continue" data-continue="${esc(user)}">Làm tiếp</button>`
           : '';
-        const bindBtn = step < 5
-          ? `<button type="button" class="btn-bind" data-bind="${esc(user)}">Liên kết</button>`
-          : '';
+        const bindBtn = `<button type="button" class="btn-bind" data-bind="${esc(user)}">Liên kết</button>`;
         return `<tr class="${statusRowClass(st)}" data-username="${esc(user)}">
           <td>${offset + i + 1}</td>
           <td><b>${esc(user)}</b></td>
@@ -1137,7 +1140,13 @@
       const acc = accounts.find((a) => a.username === username);
       if (!acc) return;
       const step = Math.max(0, Math.min(5, Number(acc.provision_step) || 0));
+      const st = String(acc.status || '');
       if (step >= 5) {
+        // CMS ghi đủ bước nhưng live có thể chưa bind — cho re-link
+        if (st === 'registered' || st === 'new') {
+          openBindModal(username, true);
+          return;
+        }
         setMsg(username + ' đã đủ 5/5');
         return;
       }

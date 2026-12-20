@@ -15,8 +15,7 @@ const {
   allgameCdpPortFor,
   allgameNormalizePortalId,
 } = require('./lib/allgame_api');
-const { dbRun: xoso66DbRun } = require('./lib/xoso66_db');
-const { dbRun: yyliveDbRun, bootstrap: yyliveBootstrap } = require('./lib/yylive_db');
+const { createChromeGameSync, emptySyncCounts } = require('./lib/chrome_game_sync');
 const utc = require('dayjs/plugin/utc');
 const timezone = require('dayjs/plugin/timezone');
 
@@ -2167,177 +2166,21 @@ function gameDbRun(sql, params = []) {
   });
 }
 
-async function yyliveAccountsRun(sql, params) {
-  await yyliveBootstrap();
-  return yyliveDbRun(sql, params);
+function gameDbAll(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows || []);
+    });
+  });
 }
 
-/** Gán device cho acc LC79 + xoso66 + YYLIVE theo username (fallback khi device DB lệch profile Chrome). */
-async function syncDeviceToUsername(username, device) {
-  const u = String(username || '').trim();
-  const dev = String(device || '').trim();
-  if (!u || !dev) return { lc79: 0, xoso66: 0, yylive: 0 };
-  const lc79Acc = await gameDbRun(
-    `UPDATE accounts SET device = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-    [dev, u]
-  );
-  const lc79Prof = await gameDbRun(
-    `UPDATE user_profiles SET device = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-    [dev, u]
-  );
-  let xoso66 = { changes: 0 };
-  try {
-    xoso66 = await xoso66DbRun(
-      `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-      [dev, new Date().toISOString(), u]
-    );
-  } catch (e) {
-    console.warn('⚠️ sync device username xoso66:', e.message);
-  }
-  let yylive = { changes: 0 };
-  try {
-    yylive = await yyliveAccountsRun(
-      `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-      [dev, new Date().toISOString(), u]
-    );
-  } catch (e) {
-    console.warn('⚠️ sync device username yylive:', e.message);
-  }
-  return {
-    lc79: (lc79Acc.changes || 0) + (lc79Prof.changes || 0),
-    xoso66: xoso66.changes || 0,
-    yylive: yylive.changes || 0,
-  };
-}
-
-/** Đổi tên device → LC79 + xoso66 + YYLIVE (theo device cũ và/hoặc username profile Chrome). */
-async function syncDeviceRename(oldDevice, newDevice, username, opts = {}) {
-  const oldKey = String(oldDevice || '').trim().toLowerCase();
-  const newVal = String(newDevice || '').trim();
-  const out = { lc79: 0, xoso66: 0, yylive: 0 };
-  if (oldKey && newVal && oldKey !== newVal.toLowerCase()) {
-    const lc79Acc = await gameDbRun(
-      `UPDATE accounts SET device = ? WHERE LOWER(TRIM(device)) = ?`,
-      [newVal, oldKey]
-    );
-    const lc79Prof = await gameDbRun(
-      `UPDATE user_profiles SET device = ? WHERE LOWER(TRIM(device)) = ?`,
-      [newVal, oldKey]
-    );
-    out.lc79 = (lc79Acc.changes || 0) + (lc79Prof.changes || 0);
-    try {
-      const x66 = await xoso66DbRun(
-        `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
-        [newVal, new Date().toISOString(), oldKey]
-      );
-      out.xoso66 = x66.changes || 0;
-    } catch (e) {
-      console.warn('⚠️ sync device rename xoso66:', e.message);
-    }
-    try {
-      const yy = await yyliveAccountsRun(
-        `UPDATE accounts SET device = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
-        [newVal, new Date().toISOString(), oldKey]
-      );
-      out.yylive = yy.changes || 0;
-    } catch (e) {
-      console.warn('⚠️ sync device rename yylive:', e.message);
-    }
-    if (!opts.skipDeviceBalances) {
-      try {
-        await gameDbRun(
-          `UPDATE device_balances SET device = ? WHERE LOWER(TRIM(device)) = ?`,
-          [newVal, oldKey]
-        );
-      } catch (e) {
-        console.warn('⚠️ sync device rename device_balances:', e.message);
-      }
-    }
-    if (out.lc79 || out.xoso66 || out.yylive) {
-      console.log(
-        `✅ Đổi tên device "${oldDevice}" → "${newVal}": LC79=${out.lc79}, xoso66=${out.xoso66}, yylive=${out.yylive}`
-      );
-    }
-  }
-  const byUser = await syncDeviceToUsername(username, newVal);
-  out.lc79 += byUser.lc79;
-  out.xoso66 += byUser.xoso66;
-  out.yylive += byUser.yylive;
-  return out;
-}
-
-/** Đồng bộ proxy từ Quản Lý Chrome → LC79 + xoso66 + YYLIVE theo device */
-async function syncProxyByDevice(device, proxy, username) {
-  const devKey = String(device || '').trim().toLowerCase();
-  if (!devKey) return { lc79: 0, xoso66: 0, yylive: 0 };
-  const proxyVal = String(proxy || '').trim();
-  const now = new Date().toISOString();
-  // LC79: device hiển thị trên QuanLyLC79 nằm ở accounts.device; proxy ở user_profiles
-  const lc79 = await gameDbRun(
-    `UPDATE user_profiles SET proxy = ?
-     WHERE username IN (
-       SELECT username FROM accounts WHERE LOWER(TRIM(device)) = ?
-     )
-     OR LOWER(TRIM(device)) = ?`,
-    [proxyVal, devKey, devKey]
-  );
-  let xoso66 = { changes: 0 };
-  try {
-    xoso66 = await xoso66DbRun(
-      `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
-      [proxyVal, now, devKey]
-    );
-  } catch (e) {
-    console.warn('⚠️ sync proxy xoso66:', e.message);
-  }
-  let yylive = { changes: 0 };
-  try {
-    yylive = await yyliveAccountsRun(
-      `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(device)) = ?`,
-      [proxyVal, now, devKey]
-    );
-  } catch (e) {
-    console.warn('⚠️ sync proxy yylive:', e.message);
-  }
-  let out = {
-    lc79: lc79.changes || 0,
-    xoso66: xoso66.changes || 0,
-    yylive: yylive.changes || 0,
-  };
-  const u = String(username || '').trim();
-  if (u) {
-    try {
-      const lc79Acc = await gameDbRun(
-        `UPDATE user_profiles SET proxy = ?
-         WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-        [proxyVal, u]
-      );
-      const x66User = await xoso66DbRun(
-        `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-        [proxyVal, now, u]
-      );
-      out.lc79 += lc79Acc.changes || 0;
-      out.xoso66 += x66User.changes || 0;
-    } catch (e) {
-      console.warn('⚠️ sync proxy username xoso66:', e.message);
-    }
-    try {
-      const yyUser = await yyliveAccountsRun(
-        `UPDATE accounts SET proxy = ?, updated_at = ? WHERE LOWER(TRIM(username)) = LOWER(TRIM(?))`,
-        [proxyVal, now, u]
-      );
-      out.yylive += yyUser.changes || 0;
-    } catch (e) {
-      console.warn('⚠️ sync proxy username yylive:', e.message);
-    }
-  }
-  if (out.lc79 || out.xoso66 || out.yylive) {
-    console.log(
-      `✅ Đồng bộ proxy device "${device}": LC79=${out.lc79}, xoso66=${out.xoso66}, yylive=${out.yylive}`
-    );
-  }
-  return out;
-}
+const {
+  syncDeviceToUsername,
+  syncDeviceRename,
+  syncProxyByDevice,
+  deleteAccountsForChromeProfile,
+} = createChromeGameSync(gameDbRun, gameDbAll);
 
 function launchChromeProfile(row, callback) {
   const { execFile } = require('child_process');
@@ -6629,7 +6472,7 @@ app.post('/api/chrome-profiles', (req, res) => {
         return res.status(500).json({ ok: false, error: err.message });
       }
       const newId = this.lastID;
-      let proxySync = { lc79: 0, xoso66: 0, yylive: 0 };
+      let proxySync = emptySyncCounts();
       if (proxy) {
         try {
           proxySync = await syncProxyByDevice(device, proxy, name);
@@ -6730,14 +6573,14 @@ app.put('/api/chrome-profiles/:id', (req, res) => {
               deviceSync = await syncDeviceRename(oldDev, newDev, nextName);
             } catch (syncErr) {
               console.error('❌ sync device (update):', syncErr.message);
-              deviceSync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
+              deviceSync = { ...emptySyncCounts(), error: syncErr.message };
             }
           } else if (newDev) {
             try {
               deviceSync = await syncDeviceToUsername(nextName, newDev);
             } catch (syncErr) {
               console.error('❌ sync device username (update):', syncErr.message);
-              deviceSync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
+              deviceSync = { ...emptySyncCounts(), error: syncErr.message };
             }
           }
         }
@@ -6746,7 +6589,7 @@ app.put('/api/chrome-profiles/:id', (req, res) => {
             proxySync = await syncProxyByDevice(nextDevice, nextProxy, nextName);
           } catch (syncErr) {
             console.error('❌ sync proxy (update):', syncErr.message);
-            proxySync = { lc79: 0, xoso66: 0, yylive: 0, error: syncErr.message };
+            proxySync = { ...emptySyncCounts(), error: syncErr.message };
           }
         }
         db.get('SELECT * FROM chrome_profiles WHERE id = ?', [id], (gErr, updated) => {
@@ -6766,9 +6609,17 @@ app.delete('/api/chrome-profiles/:id', (req, res) => {
   if (!Number.isFinite(id) || id < 1) {
     return res.status(400).json({ ok: false, error: 'ID không hợp lệ' });
   }
-  db.get('SELECT * FROM chrome_profiles WHERE id = ?', [id], (err, row) => {
+  db.get('SELECT * FROM chrome_profiles WHERE id = ?', [id], async (err, row) => {
     if (err) return res.status(500).json({ ok: false, error: err.message });
     if (!row) return res.status(404).json({ ok: false, error: 'Không tìm thấy profile' });
+
+    let accountDelete = emptySyncCounts();
+    try {
+      accountDelete = await deleteAccountsForChromeProfile(row);
+    } catch (syncErr) {
+      console.error('❌ delete chrome→games:', syncErr.message);
+      accountDelete = { ...emptySyncCounts(), error: syncErr.message };
+    }
 
     db.run('DELETE FROM chrome_profiles WHERE id = ?', [id], (delErr) => {
       if (delErr) return res.status(500).json({ ok: false, error: delErr.message });
@@ -6780,7 +6631,12 @@ app.delete('/api/chrome-profiles/:id', (req, res) => {
       } catch (rmErr) {
         console.warn('⚠️ xóa thư mục chrome profile:', rmErr.message);
       }
-      res.json({ ok: true, deleted_id: id });
+      res.json({
+        ok: true,
+        deleted_id: id,
+        device: row.device || '',
+        account_delete: accountDelete,
+      });
     });
   });
 });

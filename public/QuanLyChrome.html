@@ -734,11 +734,23 @@
 
     async function deleteProfile(id) {
       const row = rows.find((x) => x.id === id);
-      if (!confirm('Xóa profile thiết bị "' + (row?.device || row?.name || id) + '"?')) return;
+      const label = row?.device || row?.name || id;
+      if (!confirm(
+        'Xóa profile Chrome "' + label + '"?\n\n'
+        + 'Đồng thời xóa acc cùng device/username trên LC79, Xoso66, YYLive (và game satellite khác).'
+      )) return;
       try {
         const { data } = await axios.delete(`/api/chrome-profiles/${id}`);
         if (!data.ok) throw new Error(data.error || 'Xóa thất bại');
-        setMsg('tableMsg', 'Đã xóa profile', true);
+        const d = data.account_delete || {};
+        const parts = Object.keys(d)
+          .filter((k) => k !== 'error' && typeof d[k] === 'number')
+          .map((k) => k + '=' + d[k]);
+        setMsg(
+          'tableMsg',
+          'Đã xóa profile' + (parts.length ? ' — acc: ' + parts.join(', ') : ''),
+          true
+        );
         await loadList();
       } catch (e) {
         setMsg('tableMsg', e.message, false);
